@@ -58,6 +58,7 @@ public sealed class Station5Control : UserControl
     public event Action<Q2WorkpieceType>? SimWorkpieceSelected;
     public event Action<bool, Q2CycleMode, bool>? SimPanelChanged;
     public event Action? SimStartResetPulsed;
+    public event Action? OpenSequenceFlowRequested;
 
     public Station5Control()
     {
@@ -445,9 +446,22 @@ public sealed class Station5Control : UserControl
         _cboAutoMode.DropDownStyle = ComboBoxStyle.DropDownList;
         _cboAutoMode.Font = new Font("Segoe UI", 9F);
         _cboAutoMode.Location = new Point(74, 7);
-        _cboAutoMode.Size = new Size(185, 24);
+        _cboAutoMode.Size = new Size(168, 24);
         _cboAutoMode.Items.AddRange(["單一循環", "連續循環", "指定功能 (換位)"]);
         _cboAutoMode.SelectedIndex = 0;
+
+        var btnOpenFlow = new Button
+        {
+            Text = "動作流程 / Log 視窗",
+            BackColor = Color.FromArgb(15, 118, 110),
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            Location = new Point(250, 5),
+            Size = new Size(134, 28)
+        };
+        btnOpenFlow.FlatAppearance.BorderSize = 0;
+        btnOpenFlow.Click += (_, _) => OpenSequenceFlowRequested?.Invoke();
 
         _btnStartAuto.Text = "啟動自動";
         _btnStartAuto.BackColor = Color.FromArgb(22, 163, 74);
@@ -513,7 +527,7 @@ public sealed class Station5Control : UserControl
         _chkCos2Interlock.CheckedChanged += OnConfigCheckboxChanged;
 
         panel.Controls.AddRange([
-            lblMode, _cboAutoMode,
+            lblMode, _cboAutoMode, btnOpenFlow,
             _btnStartAuto, _btnOriginReturn, _btnManualMode,
             _btnSoftEms, _btnClearSoftEms,
             _chkCos1Interlock, _chkCos2Interlock

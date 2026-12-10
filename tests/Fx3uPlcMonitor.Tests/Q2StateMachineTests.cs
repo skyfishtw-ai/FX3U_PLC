@@ -601,4 +601,44 @@ public class Q2StateMachineTests
         Assert.Equal(1, sm.Slot2Count);
         Assert.Equal(1, sm.SquareAluminumCount);
     }
+
+    [Fact]
+    public void Q2WorkflowCatalog_AllFourModes_CoverAllRunningPhasesAndOrder()
+    {
+        Q2WorkflowKind[] kinds =
+        [
+            Q2WorkflowKind.OriginReturn,
+            Q2WorkflowKind.SingleCycle,
+            Q2WorkflowKind.ContinuousCycle,
+            Q2WorkflowKind.SpecialSwap
+        ];
+
+        foreach (Q2WorkflowKind kind in kinds)
+        {
+            IReadOnlyList<Q2WorkflowStepDefinition> steps = Q2WorkflowCatalog.GetSteps(kind);
+            Assert.NotEmpty(steps);
+            for (int i = 0; i < steps.Count; i++)
+            {
+                Assert.Equal(i + 1, steps[i].Order);
+                Assert.False(string.IsNullOrWhiteSpace(steps[i].StepCode));
+                Assert.False(string.IsNullOrWhiteSpace(steps[i].Title));
+                Assert.False(string.IsNullOrWhiteSpace(steps[i].ActuatorsAndLights));
+                Assert.False(string.IsNullOrWhiteSpace(steps[i].TransitionCondition));
+            }
+        }
+
+        // 確認賦歸所有步驟皆存在於 OriginReturn
+        IReadOnlyList<Q2WorkflowStepDefinition> originSteps = Q2WorkflowCatalog.GetSteps(Q2WorkflowKind.OriginReturn);
+        Assert.Contains(originSteps, s => s.Phase == Q2Phase.Step23_ReturnOpenGripper);
+        Assert.Contains(originSteps, s => s.Phase == Q2Phase.Step24_ReturnHorizBack);
+        Assert.Contains(originSteps, s => s.Phase == Q2Phase.Step25_ReturnTrayHome);
+        Assert.Contains(originSteps, s => s.Phase == Q2Phase.Step26_ReturnComplete);
+
+        // 確認連續/換位包含 Step15_WaitingNextFeed
+        Assert.Contains(Q2WorkflowCatalog.GetSteps(Q2WorkflowKind.ContinuousCycle), s => s.Phase == Q2Phase.Step15_WaitingNextFeed);
+        Assert.Contains(Q2WorkflowCatalog.GetSteps(Q2WorkflowKind.SpecialSwap), s => s.Phase == Q2Phase.Step15_WaitingNextFeed);
+
+        Assert.Equal(Q2WorkflowKind.OriginReturn, Q2WorkflowCatalog.ResolveActiveWorkflowKind(Q2Phase.Step24_ReturnHorizBack, Q2CycleMode.SingleCycle));
+        Assert.Equal(Q2WorkflowKind.SpecialSwap, Q2WorkflowCatalog.ResolveActiveWorkflowKind(Q2Phase.Step9_TrayAdvance, Q2CycleMode.SpecialSwap));
+    }
 }

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>機電整合丙級第五題 — 3D 數位孿生（虛實同動）</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/twin.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <div id="viewport" aria-label="3D 數位孿生機構視窗"></div>
+
+    <!-- 急停紅色警報橫幅 -->
+    <div id="ems-banner" class="ems-banner hidden" role="alert">
+      <span class="ems-badge">EMS 急停警報</span>
+      <span id="ems-reason">緊急停止已觸發，所有下降電磁閥與馬達已切斷。</span>
+    </div>
+
+    <!-- 頂部狀態列 -->
+    <header class="hud-topbar">
+      <div class="topbar-title-group">
+        <div class="title-pill">E5 / 第二題 3D 數位孿生</div>
+        <div id="mode-badge" class="badge badge-mode">單一循環</div>
+        <div id="source-badge" class="badge badge-sim">離線待機</div>
+      </div>
+
+      <div class="topbar-metrics">
+        <div class="metric-item">
+          <span id="ws-dot" class="status-dot dot-offline"></span>
+          <span id="ws-status-text">WebSocket 未連線</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">PLC 輪詢</span>
+          <span id="poll-latency" class="metric-value">-- ms</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">WS 往返</span>
+          <span id="ws-rtt" class="metric-value">-- ms</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">RX / TX</span>
+          <span id="pkt-counters" class="metric-value">0 / 0</span>
+        </div>
+        <button id="btn-reconnect" type="button" class="topbar-btn">重連 WS</button>
+        <button id="btn-reset-cam" type="button" class="topbar-btn">重設視角</button>
+      </div>
+    </header>
+
+    <!-- 左側狀態與感測器 HUD -->
+    <aside class="hud-panel hud-left">
+      <section class="card">
+        <div class="card-header">目前步進與階段</div>
+        <div id="step-text" class="step-main">等待 PLC 狀態推播...</div>
+        <div class="kv-row">
+          <span class="kv-label">Phase</span>
+          <span id="phase-code" class="kv-val mono">--</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">工件材質 / 姿勢 / 夾爪</div>
+        <div class="workpiece-preview-row">
+          <div id="wp-swatch" class="wp-swatch wp-none"></div>
+          <div class="wp-info">
+            <div id="wp-material" class="wp-material">無工件</div>
+            <div id="wp-color" class="wp-sub">顏色：無</div>
+          </div>
+        </div>
+        <div class="kv-row">
+          <span class="kv-label">姿勢狀態</span>
+          <span id="wp-posture" class="kv-val">--</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-label">目標格位</span>
+          <span id="wp-slot" class="kv-val mono">--</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-label">夾爪狀態</span>
+          <span id="gripper-state" class="kv-val">打開</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">分揀計數統計</div>
+        <div class="counts-grid">
+          <div class="count-cell count-good">
+            <span class="count-label">良品 (格0)</span>
+            <span id="cnt-good" class="count-num">0</span>
+          </div>
+          <div class="count-cell count-divert">
+            <span class="count-label">分流 (2+3)</span>
+            <span id="cnt-divert" class="count-num">0</span>
+          </div>
+          <div class="count-cell">
+            <span class="count-label">格位 0 (p0)</span>
+            <span id="cnt-slot0" class="count-num">0</span>
+          </div>
+          <div class="count-cell">
+            <span class="count-label">格位 2 (p1)</span>
+            <span id="cnt-slot2" class="count-num">0</span>
+          </div>
+          <div class="count-cell">
+            <span class="count-label">格位 3 (p2)</span>
+            <span id="cnt-slot3" class="count-num">0</span>
+          </div>
+          <div class="count-cell">
+            <span class="count-label">總處理量</span>
+            <span id="cnt-total" class="count-num">0</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">關鍵輸入感測器 (X)</div>
+        <div id="x-sensor-grid" class="x-sensor-grid"></div>
+      </section>
+    </aside>
+
+    <!-- 右側雙向控制 HUD -->
+    <aside class="hud-panel hud-right">
+      <section class="card">
+        <div class="card-header">
+          <span>手動 Y 雙向控制</span>
+          <span class="hint-tag">支援 3D 點擊</span>
+        </div>
+
+        <div id="ack-banner" class="ack-banner ack-idle">
+          點擊下方 Y 按鈕或直接點擊 3D 機構即可送出 forceY 指令
+        </div>
+
+        <div id="hover-hint" class="hover-hint">
+          滑鼠懸停於 3D 機構可預覽對應輸出點位
+        </div>
+
+        <div id="y-controls-grid" class="y-controls-grid"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">雙向封包紀錄</div>
+        <div id="packet-log" class="packet-log"></div>
+      </section>
+    </aside>
+  </div>
+
+  <script type="module" src="/twin.js"></script>
+</body>
+</html>

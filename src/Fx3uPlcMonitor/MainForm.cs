@@ -1,6 +1,9 @@
+using System.Diagnostics;
 using Fx3uPlcMonitor.Communication;
 using Fx3uPlcMonitor.Controls;
+using Fx3uPlcMonitor.Forms;
 using Fx3uPlcMonitor.Station5;
+using Fx3uPlcMonitor.Twin;
 
 namespace Fx3uPlcMonitor;
 
@@ -17,9 +20,14 @@ public sealed partial class MainForm : Form
     private readonly SemaphoreSlim _ioGate = new(1, 1);
     private readonly Q2StateMachine _q2 = new();
     private readonly ToolTip _pointToolTip = new();
+    private readonly List<string> _actionLogs = [];
+    private readonly TwinWebSocketServer _twinServer = new();
+    private SequenceFlowForm? _sequenceFlowForm;
     private IFx3uPlcClient? _plcClient;
     private bool _isPollingInBackground;
     private volatile bool _logPollingFrames;
+    private volatile bool _isClosing;
+    private double _lastPollLatencyMs;
 
     public MainForm()
     {
@@ -27,8 +35,17 @@ public sealed partial class MainForm : Form
         _logPollingFrames = chkLogPolling.Checked;
         BuildPointMatrix();
         WireStation5Events();
+        WireSequenceFlowControlEvents();
         RefreshAvailablePorts();
         ApplyStatesToUi(_currentXStates, _currentYStates);
+        StartTwinWebSocketServer();
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        twinWebViewControl.EnsureNavigated();
+        _ = BroadcastCurrentStateAsync(0);
     }
 
     private void BuildPointMatrix()
@@ -122,6 +139,7 @@ public sealed partial class MainForm : Form
         {
             Station5CommandResult res = _q2.RequestStartAuto(mode, _currentXStates, DateTime.UtcNow);
             AppendLog($"[第五題] {res.Message}");
+            AppendActionLog(res.Accepted ? "啟動自動" : "互鎖阻擋", res.Message);
             if (!res.Accepted)
             {
                 MessageBox.Show(this, res.Message, "無法啟動自動", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -135,6 +153,7 @@ public sealed partial class MainForm : Form
         {
             Station5CommandResult res = _q2.RequestOriginReturn(_currentXStates, DateTime.UtcNow);
             AppendLog($"[第五題] {res.Message}");
+            AppendActionLog(res.Accepted ? "原點復歸" : "互鎖阻擋", res.Message);
             if (!res.Accepted)
             {
                 MessageBox.Show(this, res.Message, "無法原點復歸", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -148,11 +167,13 @@ public sealed partial class MainForm : Form
         {
             Station5CommandResult res = _q2.RequestManualMode(_currentXStates, DateTime.UtcNow);
             AppendLog($"[第五題] {res.Message}");
+            AppendActionLog(res.Accepted ? "模式切換" : "互鎖阻擋", res.Message);
             if (!res.Accepted)
             {
                 MessageBox.Show(this, res.Message, "無法切換手動", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             ApplyStatesToUi(_currentXStates, _currentYStates);
+            _ = BroadcastCurrentStateAsync(_lastPollLatencyMs);
         };
 
         station5Control.SoftwareEmsTriggered += async () => await TriggerGlobalEmsAsync();
@@ -161,24 +182,29 @@ public sealed partial class MainForm : Form
         {
             bool cleared = _q2.TryClearSoftwareEms(_currentXStates, out string msg);
             AppendLog($"[急停解除] {msg}");
+            AppendActionLog(cleared ? "急停解除" : "急停互鎖", msg);
             if (!cleared)
             {
                 MessageBox.Show(this, msg, "急停互鎖", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             ApplyStatesToUi(_currentXStates, _currentYStates);
+            _ = BroadcastCurrentStateAsync(_lastPollLatencyMs);
         };
 
         station5Control.ResetCountersRequested += () =>
         {
             _q2.ResetCounters();
             AppendLog("[第五題] 已歸零良品、分流及各格位計數。");
+            AppendActionLog("計數歸零", "良品、分流及格位計數已歸零。");
             ApplyStatesToUi(_currentXStates, _currentYStates);
+            _ = BroadcastCurrentStateAsync(_lastPollLatencyMs);
         };
 
         station5Control.ManualOutputToggled += async (yIdx, turnOn) =>
         {
             Station5CommandResult res = _q2.RequestManualOutput(yIdx, turnOn, _currentXStates, _currentYStates, DateTime.UtcNow);
             AppendLog($"[第五題手動] {res.Message}");
+            AppendActionLog(res.Accepted ? "手動操作" : "互鎖阻擋", res.Message);
             if (!res.Accepted)
             {
                 MessageBox.Show(this, res.Message, "操作被互鎖", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -187,6 +213,8 @@ public sealed partial class MainForm : Form
 
             await ExecuteQ2CommandsAsync(res.Commands);
         };
+
+        station5Control.OpenSequenceFlowRequested += ShowSequenceFlowWindow;
 
         station5Control.ConfigChanged += (cos1Interlock, cos2Interlock) =>
         {
@@ -241,6 +269,44 @@ public sealed partial class MainForm : Form
         };
     }
 
+    private void WireSequenceFlowControlEvents()
+    {
+        sequenceFlowControl.OpenWindowRequested += ShowSequenceFlowWindow;
+        sequenceFlowControl.ClearActionLogRequested += () =>
+        {
+            _actionLogs.Clear();
+            _sequenceFlowForm?.ClearActionLogDisplay();
+        };
+    }
+
+    private void StartTwinWebSocketServer()
+    {
+        try
+        {
+            _twinServer.ForceYRequested += HandleTwinForceYRequestedAsync;
+            _twinServer.PacketLogged += OnTwinPacketLogged;
+            _twinServer.ClientCountChanged += OnTwinClientCountChanged;
+            _twinServer.Start();
+
+            twinWebViewControl.ConfigureEndpoints(_twinServer.HttpUrl, _twinServer.WebSocketUrl);
+            twinWebViewControl.SetInitialPacketHistory(_twinServer.GetPacketHistory());
+            twinWebViewControl.UpdateTelemetry(_twinServer.ConnectedClientCount, _twinServer.LastBroadcastLatencyMs, 0);
+            AppendLog($"[3D 數位孿生] WebSocket 伺服器已啟動：HTTP={_twinServer.HttpUrl} ｜ WS={_twinServer.WebSocketUrl}");
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[3D 數位孿生錯誤] 無法啟動本地 WebSocket 伺服器：{ex.Message}");
+        }
+    }
+
+    private void TabMain_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (tabMain.SelectedTab == tabTwin3d)
+        {
+            twinWebViewControl.EnsureNavigated();
+        }
+    }
+
     private void RefreshAvailablePorts()
     {
         string? previous = cboPorts.SelectedItem as string;
@@ -284,6 +350,37 @@ public sealed partial class MainForm : Form
         await ConnectPlcAsync();
     }
 
+    private void BtnSequenceFlow_Click(object? sender, EventArgs e)
+    {
+        ShowSequenceFlowWindow();
+    }
+
+    private void ShowSequenceFlowWindow()
+    {
+        if (_sequenceFlowForm is null || _sequenceFlowForm.IsDisposed)
+        {
+            _sequenceFlowForm = new SequenceFlowForm();
+            _sequenceFlowForm.FormClosed += (_, _) => _sequenceFlowForm = null;
+            _sequenceFlowForm.ClearActionLogRequested += () =>
+            {
+                _actionLogs.Clear();
+                sequenceFlowControl.ClearActionLogDisplay();
+            };
+            _sequenceFlowForm.SetInitialActionLogs(_actionLogs);
+            _sequenceFlowForm.UpdateState(_q2);
+            _sequenceFlowForm.Show(this);
+            return;
+        }
+
+        if (_sequenceFlowForm.WindowState == FormWindowState.Minimized)
+        {
+            _sequenceFlowForm.WindowState = FormWindowState.Normal;
+        }
+
+        _sequenceFlowForm.BringToFront();
+        _sequenceFlowForm.Activate();
+    }
+
     private async void BtnGlobalEms_Click(object? sender, EventArgs e)
     {
         await TriggerGlobalEmsAsync();
@@ -293,6 +390,7 @@ public sealed partial class MainForm : Form
     {
         IReadOnlyList<YOutputCommand> emsCommands = _q2.TriggerSoftwareEms(_currentXStates, _currentYStates, DateTime.UtcNow);
         AppendLog("[急停] 軟體急停已觸發！切斷馬達與下降電磁閥，夾爪維持原夾持狀態不掉落。");
+        AppendActionLog("急停觸發", "軟體急停已觸發！切斷馬達與下降電磁閥，夾爪維持原夾持狀態。");
         await ExecuteQ2CommandsAsync(emsCommands);
     }
 
@@ -369,9 +467,11 @@ public sealed partial class MainForm : Form
 
             Array.Clear(_currentXStates);
             Array.Clear(_currentYStates);
+            _lastPollLatencyMs = 0;
             ApplyStatesToUi(_currentXStates, _currentYStates);
             UpdateConnectionUiState(connected: false, "● 未連線");
             AppendLog("已中斷 PLC 連線。");
+            await BroadcastCurrentStateAsync(0);
         }
         finally
         {
@@ -397,10 +497,12 @@ public sealed partial class MainForm : Form
 
         int? intervalMs = cboPollInterval.SelectedIndex switch
         {
-            0 => 200,
-            1 => 300,
-            2 => 500,
-            3 => 1000,
+            0 => 50,
+            1 => 100,
+            2 => 200,
+            3 => 300,
+            4 => 500,
+            5 => 1000,
             _ => null
         };
 
@@ -433,6 +535,8 @@ public sealed partial class MainForm : Form
         }
 
         _isPollingInBackground = true;
+        TwinPlcStateSnapshot? snapshot = null;
+        double pollLatencyMs = 0;
         try
         {
             await _ioGate.WaitAsync();
@@ -443,6 +547,7 @@ public sealed partial class MainForm : Form
                     return;
                 }
 
+                var sw = Stopwatch.StartNew();
                 (bool[] xStates, bool[] yStates) = await Task.Run(() =>
                 {
                     bool[] y = client.ReadY0ToY17();
@@ -451,6 +556,7 @@ public sealed partial class MainForm : Form
                 });
 
                 Q2Phase prevPhase = _q2.Phase;
+                int prevTotalCount = _q2.TotalProcessedCount;
                 IReadOnlyList<YOutputCommand> commands = _q2.Update(xStates, yStates, DateTime.UtcNow);
                 if (commands.Count > 0)
                 {
@@ -463,20 +569,40 @@ public sealed partial class MainForm : Form
 
                         yStates = client.ReadY0ToY17();
                     });
+
+                    foreach (YOutputCommand cmd in commands)
+                    {
+                        AppendActionLog("輸出動作", $"{MechatronicsQ2Map.GetOutputDisplayLabel(cmd.PointIndex)} -> {(cmd.TurnOn ? "ON" : "OFF")}（{cmd.Reason}）");
+                    }
                 }
+                sw.Stop();
+                pollLatencyMs = sw.Elapsed.TotalMilliseconds;
+                _lastPollLatencyMs = pollLatencyMs;
 
                 if (_q2.Phase != prevPhase)
                 {
                     AppendLog($"[步進切換] {_q2.GetStepDisplayText()} — {_q2.LastStatusMessage}");
+                    AppendActionLog("步驟切換", $"{_q2.GetStepDisplayText()} — {_q2.LastStatusMessage}");
+                }
+
+                if (_q2.TotalProcessedCount != prevTotalCount)
+                {
+                    AppendActionLog("計數統計", $"完成件數={_q2.TotalProcessedCount}（良品={_q2.GoodCount}、分流={_q2.DivertCount}、格0={_q2.Slot0Count}、格2={_q2.Slot2Count}、格3={_q2.Slot3Count}）");
                 }
 
                 Array.Copy(xStates, _currentXStates, Fx3uProtocol.PointCount);
                 Array.Copy(yStates, _currentYStates, Fx3uProtocol.PointCount);
                 ApplyStatesToUi(_currentXStates, _currentYStates);
+                snapshot = CreateTwinSnapshot(client, pollLatencyMs);
             }
             finally
             {
                 _ioGate.Release();
+            }
+
+            if (snapshot is not null)
+            {
+                await BroadcastSnapshotAndTelemetryAsync(snapshot);
             }
         }
         catch (Exception ex)
@@ -499,9 +625,11 @@ public sealed partial class MainForm : Form
         if (_plcClient is not { IsConnected: true } client)
         {
             ApplyStatesToUi(_currentXStates, _currentYStates);
+            await BroadcastCurrentStateAsync(_lastPollLatencyMs);
             return;
         }
 
+        TwinPlcStateSnapshot? snapshot = null;
         try
         {
             await _ioGate.WaitAsync();
@@ -512,6 +640,7 @@ public sealed partial class MainForm : Form
                     return;
                 }
 
+                var sw = Stopwatch.StartNew();
                 (bool[] yStates, bool[] xStates) = await Task.Run(() =>
                 {
                     foreach (YOutputCommand cmd in commands)
@@ -523,14 +652,28 @@ public sealed partial class MainForm : Form
                     bool[] x = client.ReadX0ToX17();
                     return (y, x);
                 });
+                sw.Stop();
+                double pollLatencyMs = sw.Elapsed.TotalMilliseconds;
+                _lastPollLatencyMs = pollLatencyMs;
+
+                foreach (YOutputCommand cmd in commands)
+                {
+                    AppendActionLog("輸出動作", $"{MechatronicsQ2Map.GetOutputDisplayLabel(cmd.PointIndex)} -> {(cmd.TurnOn ? "ON" : "OFF")}（{cmd.Reason}）");
+                }
 
                 Array.Copy(xStates, _currentXStates, Fx3uProtocol.PointCount);
                 Array.Copy(yStates, _currentYStates, Fx3uProtocol.PointCount);
                 ApplyStatesToUi(_currentXStates, _currentYStates);
+                snapshot = CreateTwinSnapshot(client, pollLatencyMs);
             }
             finally
             {
                 _ioGate.Release();
+            }
+
+            if (snapshot is not null)
+            {
+                await BroadcastSnapshotAndTelemetryAsync(snapshot);
             }
         }
         catch (Exception ex)
@@ -564,6 +707,7 @@ public sealed partial class MainForm : Form
         bool targetState = !currentReadState;
 
         _yButtons[pointIndex].Enabled = false;
+        TwinPlcStateSnapshot? snapshot = null;
         try
         {
             await _ioGate.WaitAsync();
@@ -574,6 +718,7 @@ public sealed partial class MainForm : Form
                     return;
                 }
 
+                var sw = Stopwatch.StartNew();
                 (bool[] yStates, bool[] xStates) = await Task.Run(() =>
                 {
                     client.ToggleY(pointIndex, currentReadState);
@@ -581,16 +726,26 @@ public sealed partial class MainForm : Form
                     bool[] x = client.ReadX0ToX17();
                     return (y, x);
                 });
+                sw.Stop();
+                double pollLatencyMs = sw.Elapsed.TotalMilliseconds;
+                _lastPollLatencyMs = pollLatencyMs;
 
                 Array.Copy(xStates, _currentXStates, Fx3uProtocol.PointCount);
                 Array.Copy(yStates, _currentYStates, Fx3uProtocol.PointCount);
                 ApplyStatesToUi(_currentXStates, _currentYStates);
+                snapshot = CreateTwinSnapshot(client, pollLatencyMs);
 
                 AppendLog($"[操作完成] 目前 {pointName} 為 {(currentReadState ? "ON" : "OFF")}，已發送 {pointName} {(targetState ? "ON" : "OFF")} 指令。");
+                AppendActionLog("手動切換", $"{MechatronicsQ2Map.GetOutputDisplayLabel(pointIndex)} -> {(targetState ? "ON" : "OFF")}");
             }
             finally
             {
                 _ioGate.Release();
+            }
+
+            if (snapshot is not null)
+            {
+                await BroadcastSnapshotAndTelemetryAsync(snapshot);
             }
         }
         catch (Exception ex)
@@ -647,7 +802,220 @@ public sealed partial class MainForm : Form
                 xStates,
                 yStates,
                 _q2);
+            sequenceFlowControl.UpdateState(_q2);
+            _sequenceFlowForm?.UpdateState(_q2);
         });
+    }
+
+    private TwinPlcStateSnapshot CreateTwinSnapshot(IFx3uPlcClient? client, double pollLatencyMs)
+    {
+        bool connected = client is { IsConnected: true };
+        bool isSimulation = client is MockFx3uClient or Fx3uSimulatedClient;
+        return TwinPlcStateSnapshot.FromQ2State(
+            _q2,
+            _currentXStates,
+            _currentYStates,
+            connected,
+            isSimulation,
+            pollLatencyMs);
+    }
+
+    private async Task BroadcastCurrentStateAsync(double pollLatencyMs)
+    {
+        if (_isClosing || IsDisposed || Disposing || !_twinServer.IsRunning)
+        {
+            return;
+        }
+
+        TwinPlcStateSnapshot snapshot = CreateTwinSnapshot(_plcClient, pollLatencyMs);
+        await BroadcastSnapshotAndTelemetryAsync(snapshot);
+    }
+
+    private async Task BroadcastSnapshotAndTelemetryAsync(TwinPlcStateSnapshot snapshot)
+    {
+        if (_isClosing || IsDisposed || Disposing || !_twinServer.IsRunning)
+        {
+            return;
+        }
+
+        await _twinServer.BroadcastStateAsync(snapshot);
+        if (!_isClosing && !IsDisposed && !Disposing)
+        {
+            twinWebViewControl.UpdateTelemetry(
+                _twinServer.ConnectedClientCount,
+                _twinServer.LastBroadcastLatencyMs,
+                snapshot.PollLatencyMs);
+        }
+    }
+
+    private async Task<TwinCommandAck> HandleTwinForceYRequestedAsync(TwinForceYRequest req)
+    {
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (_isClosing || IsDisposed || Disposing)
+        {
+            return new TwinCommandAck
+            {
+                Type = "commandAck",
+                Accepted = false,
+                PointIndex = req.PointIndex,
+                TurnOn = req.TurnOn,
+                Message = "主視窗正在關閉，無法執行輸出指令。",
+                TimestampUtcMs = nowMs
+            };
+        }
+
+        TwinCommandAck ack;
+        TwinPlcStateSnapshot? broadcastSnapshot = null;
+        string? logLine;
+        string? actionCategory;
+        string? actionMessage;
+
+        await _ioGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_isClosing || IsDisposed || Disposing)
+            {
+                return new TwinCommandAck
+                {
+                    Type = "commandAck",
+                    Accepted = false,
+                    PointIndex = req.PointIndex,
+                    TurnOn = req.TurnOn,
+                    Message = "主視窗正在關閉，無法執行輸出指令。",
+                    TimestampUtcMs = nowMs
+                };
+            }
+
+            if (_plcClient is not { IsConnected: true } client)
+            {
+                ack = new TwinCommandAck
+                {
+                    Type = "commandAck",
+                    Accepted = false,
+                    PointIndex = req.PointIndex,
+                    TurnOn = req.TurnOn,
+                    Message = "PLC 尚未連線，無法從 3D 介面強制輸出 Y 接點。",
+                    TimestampUtcMs = nowMs
+                };
+                logLine = $"[3D 遠端控制拒絕] {ack.Message}";
+                actionCategory = "3D 互鎖阻擋";
+                actionMessage = ack.Message;
+            }
+            else
+            {
+                bool targetTurnOn = req.Type.Equals("toggleY", StringComparison.OrdinalIgnoreCase)
+                    ? !_currentYStates[req.PointIndex]
+                    : req.TurnOn;
+
+                Station5CommandResult res = _q2.RequestManualOutput(
+                    req.PointIndex,
+                    targetTurnOn,
+                    _currentXStates,
+                    _currentYStates,
+                    DateTime.UtcNow);
+
+                if (!res.Accepted)
+                {
+                    ack = new TwinCommandAck
+                    {
+                        Type = "commandAck",
+                        Accepted = false,
+                        PointIndex = req.PointIndex,
+                        TurnOn = targetTurnOn,
+                        Message = res.Message,
+                        TimestampUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    };
+                    logLine = $"[3D 互鎖阻擋] {res.Message}";
+                    actionCategory = "3D 互鎖阻擋";
+                    actionMessage = res.Message;
+                }
+                else
+                {
+                    var sw = Stopwatch.StartNew();
+                    (bool[] yStates, bool[] xStates) = await Task.Run(() =>
+                    {
+                        foreach (YOutputCommand cmd in res.Commands)
+                        {
+                            client.ForceY(cmd.PointIndex, cmd.TurnOn);
+                        }
+
+                        bool[] y = client.ReadY0ToY17();
+                        bool[] x = client.ReadX0ToX17();
+                        return (y, x);
+                    }).ConfigureAwait(false);
+                    sw.Stop();
+
+                    double pollLatencyMs = sw.Elapsed.TotalMilliseconds;
+                    _lastPollLatencyMs = pollLatencyMs;
+
+                    Array.Copy(xStates, _currentXStates, Fx3uProtocol.PointCount);
+                    Array.Copy(yStates, _currentYStates, Fx3uProtocol.PointCount);
+
+                    broadcastSnapshot = CreateTwinSnapshot(client, pollLatencyMs);
+                    ack = new TwinCommandAck
+                    {
+                        Type = "commandAck",
+                        Accepted = true,
+                        PointIndex = req.PointIndex,
+                        TurnOn = targetTurnOn,
+                        Message = res.Message,
+                        TimestampUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    };
+                    logLine = $"[3D 手動輸出] {res.Message}";
+                    actionCategory = "3D 手動操作";
+                    actionMessage = res.Message;
+                }
+            }
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
+
+        if (broadcastSnapshot is not null)
+        {
+            await BroadcastSnapshotAndTelemetryAsync(broadcastSnapshot).ConfigureAwait(false);
+        }
+
+        if (!_isClosing && !IsDisposed && !Disposing)
+        {
+            if (broadcastSnapshot is not null)
+            {
+                ApplyStatesToUi(broadcastSnapshot.X, broadcastSnapshot.Y);
+            }
+
+            if (logLine is not null)
+            {
+                AppendLog(logLine);
+            }
+
+            if (actionCategory is not null && actionMessage is not null)
+            {
+                AppendActionLog(actionCategory, actionMessage);
+            }
+        }
+
+        return ack;
+    }
+
+    private void OnTwinPacketLogged(TwinPacketLogEntry entry)
+    {
+        if (_isClosing || IsDisposed || Disposing)
+        {
+            return;
+        }
+
+        twinWebViewControl.AppendPacketLog(entry);
+    }
+
+    private void OnTwinClientCountChanged(int count)
+    {
+        if (_isClosing || IsDisposed || Disposing)
+        {
+            return;
+        }
+
+        twinWebViewControl.UpdateTelemetry(count, _twinServer.LastBroadcastLatencyMs, _lastPollLatencyMs);
     }
 
     private void UpdateConnectionUiState(bool connected, string statusText, bool isError = false)
@@ -715,6 +1083,22 @@ public sealed partial class MainForm : Form
         return !operation.StartsWith("讀取 ", StringComparison.Ordinal);
     }
 
+    private void AppendActionLog(string category, string message)
+    {
+        string entry = $"[{DateTime.Now:HH:mm:ss.fff}] [{category}] {message}";
+        InvokeOnUiThread(() =>
+        {
+            if (_actionLogs.Count >= 1000)
+            {
+                _actionLogs.RemoveAt(0);
+            }
+
+            _actionLogs.Add(entry);
+            sequenceFlowControl.AppendActionLog(entry);
+            _sequenceFlowForm?.AppendActionLog(entry);
+        });
+    }
+
     private void AppendLog(string message)
     {
         InvokeOnUiThread(() =>
@@ -772,7 +1156,14 @@ public sealed partial class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        _isClosing = true;
         pollTimer.Stop();
+
+        _twinServer.ForceYRequested -= HandleTwinForceYRequestedAsync;
+        _twinServer.PacketLogged -= OnTwinPacketLogged;
+        _twinServer.ClientCountChanged -= OnTwinClientCountChanged;
+        _twinServer.Dispose();
+
         if (_plcClient is not null)
         {
             _plcClient.FrameTransmitted -= OnClientFrameTransmitted;

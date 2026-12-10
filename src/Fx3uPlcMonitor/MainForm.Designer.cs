@@ -17,6 +17,7 @@ partial class MainForm
     private Label lblPollInterval = null!;
     private ComboBox cboPollInterval = null!;
     private Button btnReadOnce = null!;
+    private Button btnSequenceFlow = null!;
     private Button btnGlobalEms = null!;
     private Label lblConnectionStatus = null!;
 
@@ -24,6 +25,10 @@ partial class MainForm
     private TabPage tabBasicIo = null!;
     private TabPage tabStation5 = null!;
     private Station5Control station5Control = null!;
+    private TabPage tabSequenceFlow = null!;
+    private SequenceFlowControl sequenceFlowControl = null!;
+    private TabPage tabTwin3d = null!;
+    private TwinWebViewControl twinWebViewControl = null!;
 
     private GroupBox grpInputsX = null!;
     private TableLayoutPanel tblInputsX = null!;
@@ -60,6 +65,7 @@ partial class MainForm
         lblPollInterval = new Label();
         cboPollInterval = new ComboBox();
         btnReadOnce = new Button();
+        btnSequenceFlow = new Button();
         btnGlobalEms = new Button();
         lblConnectionStatus = new Label();
 
@@ -67,6 +73,10 @@ partial class MainForm
         tabBasicIo = new TabPage();
         tabStation5 = new TabPage();
         station5Control = new Station5Control();
+        tabSequenceFlow = new TabPage();
+        sequenceFlowControl = new SequenceFlowControl();
+        tabTwin3d = new TabPage();
+        twinWebViewControl = new TwinWebViewControl();
 
         grpInputsX = new GroupBox();
         tblInputsX = new TableLayoutPanel();
@@ -84,6 +94,8 @@ partial class MainForm
         tabMain.SuspendLayout();
         tabBasicIo.SuspendLayout();
         tabStation5.SuspendLayout();
+        tabSequenceFlow.SuspendLayout();
+        tabTwin3d.SuspendLayout();
         grpInputsX.SuspendLayout();
         grpOutputsY.SuspendLayout();
         grpLog.SuspendLayout();
@@ -94,8 +106,8 @@ partial class MainForm
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
         BackColor = Color.FromArgb(241, 245, 249);
-        ClientSize = new Size(1160, 860);
-        MinimumSize = new Size(1060, 780);
+        ClientSize = new Size(1220, 860);
+        MinimumSize = new Size(1120, 780);
         Name = "MainForm";
         StartPosition = FormStartPosition.CenterScreen;
         Text = "機丙機台監控 - 三菱 PLC FX3U (Serial Port)";
@@ -115,6 +127,7 @@ partial class MainForm
         pnlHeader.Controls.Add(lblPollInterval);
         pnlHeader.Controls.Add(cboPollInterval);
         pnlHeader.Controls.Add(btnReadOnce);
+        pnlHeader.Controls.Add(btnSequenceFlow);
         pnlHeader.Controls.Add(btnGlobalEms);
         pnlHeader.Controls.Add(lblConnectionStatus);
 
@@ -163,8 +176,8 @@ partial class MainForm
         cboPollInterval.DropDownStyle = ComboBoxStyle.DropDownList;
         cboPollInterval.Location = new Point(584, 17);
         cboPollInterval.Size = new Size(82, 24);
-        cboPollInterval.Items.AddRange(["200 ms", "300 ms", "500 ms", "1000 ms", "停止自動"]);
-        cboPollInterval.SelectedIndex = 0; // 200 ms
+        cboPollInterval.Items.AddRange(["50 ms", "100 ms", "200 ms", "300 ms", "500 ms", "1000 ms", "停止自動"]);
+        cboPollInterval.SelectedIndex = 0; // 50 ms
         cboPollInterval.SelectedIndexChanged += CboPollInterval_SelectedIndexChanged;
 
         btnReadOnce.Enabled = false;
@@ -174,13 +187,23 @@ partial class MainForm
         btnReadOnce.UseVisualStyleBackColor = true;
         btnReadOnce.Click += BtnReadOnce_Click;
 
+        btnSequenceFlow.BackColor = Color.FromArgb(15, 118, 110);
+        btnSequenceFlow.FlatStyle = FlatStyle.Flat;
+        btnSequenceFlow.FlatAppearance.BorderSize = 0;
+        btnSequenceFlow.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+        btnSequenceFlow.ForeColor = Color.White;
+        btnSequenceFlow.Location = new Point(760, 15);
+        btnSequenceFlow.Size = new Size(126, 30);
+        btnSequenceFlow.Text = "動作流程 / Log";
+        btnSequenceFlow.Click += BtnSequenceFlow_Click;
+
         btnGlobalEms.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         btnGlobalEms.BackColor = Color.FromArgb(220, 38, 38);
         btnGlobalEms.FlatStyle = FlatStyle.Flat;
         btnGlobalEms.FlatAppearance.BorderSize = 0;
         btnGlobalEms.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
         btnGlobalEms.ForeColor = Color.White;
-        btnGlobalEms.Location = new Point(844, 15);
+        btnGlobalEms.Location = new Point(904, 15);
         btnGlobalEms.Size = new Size(116, 30);
         btnGlobalEms.Text = "急停 (EMS)";
         btnGlobalEms.Enabled = false;
@@ -190,7 +213,7 @@ partial class MainForm
         lblConnectionStatus.BackColor = Color.FromArgb(226, 232, 240);
         lblConnectionStatus.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
         lblConnectionStatus.ForeColor = Color.FromArgb(51, 65, 85);
-        lblConnectionStatus.Location = new Point(968, 16);
+        lblConnectionStatus.Location = new Point(1028, 16);
         lblConnectionStatus.Size = new Size(176, 28);
         lblConnectionStatus.Text = "● 未連線";
         lblConnectionStatus.TextAlign = ContentAlignment.MiddleCenter;
@@ -240,6 +263,9 @@ partial class MainForm
         tabMain.Padding = new Point(12, 6);
         tabMain.Controls.Add(tabBasicIo);
         tabMain.Controls.Add(tabStation5);
+        tabMain.Controls.Add(tabSequenceFlow);
+        tabMain.Controls.Add(tabTwin3d);
+        tabMain.SelectedIndexChanged += TabMain_SelectedIndexChanged;
 
         // tabBasicIo
         tabBasicIo.BackColor = Color.FromArgb(241, 245, 249);
@@ -291,12 +317,25 @@ partial class MainForm
 
         // tabStation5
         tabStation5.BackColor = Color.FromArgb(241, 245, 249);
-        tabStation5.Text = "機丙第五題 / E5（重量判別與整列分類）";
+        tabStation5.Text = "機丙第五題（顏色辨別與姿勢調整）";
         station5Control.Dock = DockStyle.Fill;
         tabStation5.Controls.Add(station5Control);
 
+        // tabSequenceFlow
+        tabSequenceFlow.BackColor = Color.FromArgb(241, 245, 249);
+        tabSequenceFlow.Text = "動作流程與動作 Log";
+        sequenceFlowControl.Dock = DockStyle.Fill;
+        sequenceFlowControl.ShowOpenWindowButton = true;
+        tabSequenceFlow.Controls.Add(sequenceFlowControl);
+
+        // tabTwin3d
+        tabTwin3d.BackColor = Color.FromArgb(241, 245, 249);
+        tabTwin3d.Text = "3D 數位孿生（虛實同動）";
+        twinWebViewControl.Dock = DockStyle.Fill;
+        tabTwin3d.Controls.Add(twinWebViewControl);
+
         // pollTimer
-        pollTimer.Interval = 200;
+        pollTimer.Interval = 50;
         pollTimer.Tick += PollTimer_Tick;
 
         Controls.Add(tabMain);
@@ -308,6 +347,8 @@ partial class MainForm
         tabMain.ResumeLayout(false);
         tabBasicIo.ResumeLayout(false);
         tabStation5.ResumeLayout(false);
+        tabSequenceFlow.ResumeLayout(false);
+        tabTwin3d.ResumeLayout(false);
         grpInputsX.ResumeLayout(false);
         grpOutputsY.ResumeLayout(false);
         grpLog.ResumeLayout(false);
