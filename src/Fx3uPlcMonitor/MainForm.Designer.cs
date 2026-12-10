@@ -1,3 +1,6 @@
+#nullable enable
+using Fx3uPlcMonitor.Controls;
+
 namespace Fx3uPlcMonitor;
 
 partial class MainForm
@@ -14,7 +17,13 @@ partial class MainForm
     private Label lblPollInterval = null!;
     private ComboBox cboPollInterval = null!;
     private Button btnReadOnce = null!;
+    private Button btnGlobalEms = null!;
     private Label lblConnectionStatus = null!;
+
+    private TabControl tabMain = null!;
+    private TabPage tabBasicIo = null!;
+    private TabPage tabStation5 = null!;
+    private Station5Control station5Control = null!;
 
     private GroupBox grpInputsX = null!;
     private TableLayoutPanel tblInputsX = null!;
@@ -51,11 +60,19 @@ partial class MainForm
         lblPollInterval = new Label();
         cboPollInterval = new ComboBox();
         btnReadOnce = new Button();
+        btnGlobalEms = new Button();
         lblConnectionStatus = new Label();
+
+        tabMain = new TabControl();
+        tabBasicIo = new TabPage();
+        tabStation5 = new TabPage();
+        station5Control = new Station5Control();
+
         grpInputsX = new GroupBox();
         tblInputsX = new TableLayoutPanel();
         grpOutputsY = new GroupBox();
         tblOutputsY = new TableLayoutPanel();
+
         grpLog = new GroupBox();
         pnlLogToolbar = new Panel();
         chkLogPolling = new CheckBox();
@@ -64,6 +81,9 @@ partial class MainForm
         pollTimer = new System.Windows.Forms.Timer(components);
 
         pnlHeader.SuspendLayout();
+        tabMain.SuspendLayout();
+        tabBasicIo.SuspendLayout();
+        tabStation5.SuspendLayout();
         grpInputsX.SuspendLayout();
         grpOutputsY.SuspendLayout();
         grpLog.SuspendLayout();
@@ -74,8 +94,8 @@ partial class MainForm
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
         BackColor = Color.FromArgb(241, 245, 249);
-        ClientSize = new Size(1040, 740);
-        MinimumSize = new Size(980, 700);
+        ClientSize = new Size(1160, 860);
+        MinimumSize = new Size(1060, 780);
         Name = "MainForm";
         StartPosition = FormStartPosition.CenterScreen;
         Text = "機丙機台監控 - 三菱 PLC FX3U (Serial Port)";
@@ -84,7 +104,7 @@ partial class MainForm
         pnlHeader.BackColor = Color.White;
         pnlHeader.BorderStyle = BorderStyle.FixedSingle;
         pnlHeader.Dock = DockStyle.Top;
-        pnlHeader.Height = 64;
+        pnlHeader.Height = 62;
         pnlHeader.Padding = new Padding(10, 8, 10, 8);
         pnlHeader.Controls.Add(lblPort);
         pnlHeader.Controls.Add(cboPorts);
@@ -95,146 +115,109 @@ partial class MainForm
         pnlHeader.Controls.Add(lblPollInterval);
         pnlHeader.Controls.Add(cboPollInterval);
         pnlHeader.Controls.Add(btnReadOnce);
+        pnlHeader.Controls.Add(btnGlobalEms);
         pnlHeader.Controls.Add(lblConnectionStatus);
 
-        // lblPort
         lblPort.AutoSize = true;
         lblPort.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-        lblPort.Location = new Point(12, 21);
+        lblPort.Location = new Point(12, 20);
         lblPort.Text = "序列埠:";
 
-        // cboPorts
         cboPorts.DropDownStyle = ComboBoxStyle.DropDownList;
         cboPorts.Font = new Font("Segoe UI", 9.5F);
-        cboPorts.Location = new Point(72, 18);
-        cboPorts.Size = new Size(96, 24);
+        cboPorts.Location = new Point(70, 17);
+        cboPorts.Size = new Size(88, 24);
 
-        // btnRefreshPorts
         btnRefreshPorts.Font = new Font("Segoe UI", 9F);
-        btnRefreshPorts.Location = new Point(174, 17);
-        btnRefreshPorts.Size = new Size(76, 27);
+        btnRefreshPorts.Location = new Point(164, 16);
+        btnRefreshPorts.Size = new Size(74, 27);
         btnRefreshPorts.Text = "重新掃描";
         btnRefreshPorts.UseVisualStyleBackColor = true;
         btnRefreshPorts.Click += BtnRefreshPorts_Click;
 
-        // lblSerialSpec
         lblSerialSpec.AutoSize = true;
         lblSerialSpec.ForeColor = Color.FromArgb(71, 85, 105);
-        lblSerialSpec.Location = new Point(260, 22);
+        lblSerialSpec.Location = new Point(246, 21);
         lblSerialSpec.Text = "9600, 7, Even, 1";
 
-        // chkSimulation
         chkSimulation.AutoSize = true;
-        chkSimulation.Location = new Point(382, 21);
+        chkSimulation.Location = new Point(362, 20);
         chkSimulation.Text = "離線模擬";
         chkSimulation.UseVisualStyleBackColor = true;
         chkSimulation.CheckedChanged += ChkSimulation_CheckedChanged;
 
-        // btnConnect
         btnConnect.BackColor = Color.FromArgb(37, 99, 235);
         btnConnect.FlatStyle = FlatStyle.Flat;
         btnConnect.FlatAppearance.BorderSize = 0;
         btnConnect.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
         btnConnect.ForeColor = Color.White;
-        btnConnect.Location = new Point(468, 16);
-        btnConnect.Size = new Size(94, 30);
+        btnConnect.Location = new Point(444, 15);
+        btnConnect.Size = new Size(90, 30);
         btnConnect.Text = "連線 PLC";
         btnConnect.Click += BtnConnect_Click;
 
-        // lblPollInterval
         lblPollInterval.AutoSize = true;
-        lblPollInterval.Location = new Point(576, 22);
-        lblPollInterval.Text = "輪詢週期:";
+        lblPollInterval.Location = new Point(544, 21);
+        lblPollInterval.Text = "輪詢:";
 
-        // cboPollInterval
         cboPollInterval.DropDownStyle = ComboBoxStyle.DropDownList;
-        cboPollInterval.Location = new Point(642, 18);
-        cboPollInterval.Size = new Size(84, 24);
+        cboPollInterval.Location = new Point(584, 17);
+        cboPollInterval.Size = new Size(82, 24);
         cboPollInterval.Items.AddRange(["200 ms", "300 ms", "500 ms", "1000 ms", "停止自動"]);
-        cboPollInterval.SelectedIndex = 1; // 300 ms
+        cboPollInterval.SelectedIndex = 0; // 200 ms
         cboPollInterval.SelectedIndexChanged += CboPollInterval_SelectedIndexChanged;
 
-        // btnReadOnce
         btnReadOnce.Enabled = false;
-        btnReadOnce.Location = new Point(734, 17);
-        btnReadOnce.Size = new Size(88, 27);
+        btnReadOnce.Location = new Point(672, 16);
+        btnReadOnce.Size = new Size(80, 27);
         btnReadOnce.Text = "立即讀取";
         btnReadOnce.UseVisualStyleBackColor = true;
         btnReadOnce.Click += BtnReadOnce_Click;
 
-        // lblConnectionStatus
+        btnGlobalEms.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        btnGlobalEms.BackColor = Color.FromArgb(220, 38, 38);
+        btnGlobalEms.FlatStyle = FlatStyle.Flat;
+        btnGlobalEms.FlatAppearance.BorderSize = 0;
+        btnGlobalEms.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+        btnGlobalEms.ForeColor = Color.White;
+        btnGlobalEms.Location = new Point(844, 15);
+        btnGlobalEms.Size = new Size(116, 30);
+        btnGlobalEms.Text = "急停 (EMS)";
+        btnGlobalEms.Enabled = false;
+        btnGlobalEms.Click += BtnGlobalEms_Click;
+
         lblConnectionStatus.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         lblConnectionStatus.BackColor = Color.FromArgb(226, 232, 240);
         lblConnectionStatus.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
         lblConnectionStatus.ForeColor = Color.FromArgb(51, 65, 85);
-        lblConnectionStatus.Location = new Point(840, 17);
-        lblConnectionStatus.Size = new Size(184, 28);
+        lblConnectionStatus.Location = new Point(968, 16);
+        lblConnectionStatus.Size = new Size(176, 28);
         lblConnectionStatus.Text = "● 未連線";
         lblConnectionStatus.TextAlign = ContentAlignment.MiddleCenter;
 
-        // grpInputsX (16 LEDs: X0~X7, X10~X17)
-        grpInputsX.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        grpInputsX.BackColor = Color.White;
-        grpInputsX.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
-        grpInputsX.Location = new Point(12, 76);
-        grpInputsX.Padding = new Padding(10);
-        grpInputsX.Size = new Size(1016, 170);
-        grpInputsX.Text = "輸入接點狀態讀取 (X0 ~ X7 / X10 ~ X17) — ON 亮綠燈 / OFF 熄滅";
-
-        tblInputsX.Dock = DockStyle.Fill;
-        tblInputsX.ColumnCount = 8;
-        tblInputsX.RowCount = 2;
-        for (int c = 0; c < 8; c++)
-        {
-            tblInputsX.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 12.5F));
-        }
-        tblInputsX.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
-        tblInputsX.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
-        grpInputsX.Controls.Add(tblInputsX);
-
-        // grpOutputsY (16 LEDs + 16 Force Buttons: Y0~Y7, Y10~Y17)
-        grpOutputsY.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        grpOutputsY.BackColor = Color.White;
-        grpOutputsY.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
-        grpOutputsY.Location = new Point(12, 256);
-        grpOutputsY.Padding = new Padding(10);
-        grpOutputsY.Size = new Size(1016, 260);
-        grpOutputsY.Text = "輸出接點狀態與強制控制 (Y0 ~ Y7 / Y10 ~ Y17) — 依目前讀取狀態反相切換 ON/OFF";
-
-        tblOutputsY.Dock = DockStyle.Fill;
-        tblOutputsY.ColumnCount = 8;
-        tblOutputsY.RowCount = 2;
-        for (int c = 0; c < 8; c++)
-        {
-            tblOutputsY.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 12.5F));
-        }
-        tblOutputsY.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
-        tblOutputsY.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
-        grpOutputsY.Controls.Add(tblOutputsY);
-
-        // grpLog
-        grpLog.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        // grpLog (Dock Bottom)
         grpLog.BackColor = Color.White;
+        grpLog.Dock = DockStyle.Bottom;
         grpLog.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-        grpLog.Location = new Point(12, 526);
+        grpLog.Height = 165;
         grpLog.Padding = new Padding(8);
-        grpLog.Size = new Size(1016, 202);
-        grpLog.Text = "通訊封包紀錄 (TX / RX Hex)";
+        grpLog.Text = "通訊封包與系統事件紀錄 (TX / RX Hex)";
 
         pnlLogToolbar.Dock = DockStyle.Top;
-        pnlLogToolbar.Height = 30;
+        pnlLogToolbar.Height = 28;
         pnlLogToolbar.Controls.Add(chkLogPolling);
         pnlLogToolbar.Controls.Add(btnClearLog);
 
         chkLogPolling.AutoSize = true;
         chkLogPolling.Font = new Font("Segoe UI", 9F);
-        chkLogPolling.Location = new Point(4, 5);
+        chkLogPolling.Location = new Point(4, 4);
         chkLogPolling.Text = "顯示自動輪詢封包";
         chkLogPolling.UseVisualStyleBackColor = true;
+        chkLogPolling.CheckedChanged += ChkLogPolling_CheckedChanged;
 
         btnClearLog.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         btnClearLog.Font = new Font("Segoe UI", 9F);
-        btnClearLog.Location = new Point(912, 2);
+        btnClearLog.Location = new Point(1056, 1);
         btnClearLog.Size = new Size(80, 24);
         btnClearLog.Text = "清除紀錄";
         btnClearLog.UseVisualStyleBackColor = true;
@@ -251,17 +234,80 @@ partial class MainForm
         grpLog.Controls.Add(txtLog);
         grpLog.Controls.Add(pnlLogToolbar);
 
+        // tabMain (Dock Fill)
+        tabMain.Dock = DockStyle.Fill;
+        tabMain.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+        tabMain.Padding = new Point(12, 6);
+        tabMain.Controls.Add(tabBasicIo);
+        tabMain.Controls.Add(tabStation5);
+
+        // tabBasicIo
+        tabBasicIo.BackColor = Color.FromArgb(241, 245, 249);
+        tabBasicIo.Padding = new Padding(8);
+        tabBasicIo.Text = "基本 I/O 監控 (X0~X17 / Y0~Y17)";
+
+        var basicLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2
+        };
+        basicLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 39F));
+        basicLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 61F));
+        basicLayout.Controls.Add(grpInputsX, 0, 0);
+        basicLayout.Controls.Add(grpOutputsY, 0, 1);
+        tabBasicIo.Controls.Add(basicLayout);
+
+        // grpInputsX
+        grpInputsX.BackColor = Color.White;
+        grpInputsX.Dock = DockStyle.Fill;
+        grpInputsX.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+        grpInputsX.Margin = new Padding(0, 0, 0, 8);
+        grpInputsX.Padding = new Padding(10);
+        grpInputsX.Text = "輸入接點狀態讀取 (X0 ~ X7 / X10 ~ X17) — ON 亮綠燈 / OFF 熄滅";
+
+        tblInputsX.Dock = DockStyle.Fill;
+        tblInputsX.ColumnCount = 8;
+        tblInputsX.RowCount = 2;
+        for (int c = 0; c < 8; c++) tblInputsX.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 12.5F));
+        tblInputsX.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        tblInputsX.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        grpInputsX.Controls.Add(tblInputsX);
+
+        // grpOutputsY
+        grpOutputsY.BackColor = Color.White;
+        grpOutputsY.Dock = DockStyle.Fill;
+        grpOutputsY.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+        grpOutputsY.Padding = new Padding(10);
+        grpOutputsY.Text = "輸出接點狀態與強制控制 (Y0 ~ Y7 / Y10 ~ Y17) — 依目前讀取狀態反相切換 ON/OFF";
+
+        tblOutputsY.Dock = DockStyle.Fill;
+        tblOutputsY.ColumnCount = 8;
+        tblOutputsY.RowCount = 2;
+        for (int c = 0; c < 8; c++) tblOutputsY.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 12.5F));
+        tblOutputsY.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        tblOutputsY.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        grpOutputsY.Controls.Add(tblOutputsY);
+
+        // tabStation5
+        tabStation5.BackColor = Color.FromArgb(241, 245, 249);
+        tabStation5.Text = "機丙第五題 / E5（重量判別與整列分類）";
+        station5Control.Dock = DockStyle.Fill;
+        tabStation5.Controls.Add(station5Control);
+
         // pollTimer
-        pollTimer.Interval = 300;
+        pollTimer.Interval = 200;
         pollTimer.Tick += PollTimer_Tick;
 
+        Controls.Add(tabMain);
         Controls.Add(grpLog);
-        Controls.Add(grpOutputsY);
-        Controls.Add(grpInputsX);
         Controls.Add(pnlHeader);
 
         pnlHeader.ResumeLayout(false);
         pnlHeader.PerformLayout();
+        tabMain.ResumeLayout(false);
+        tabBasicIo.ResumeLayout(false);
+        tabStation5.ResumeLayout(false);
         grpInputsX.ResumeLayout(false);
         grpOutputsY.ResumeLayout(false);
         grpLog.ResumeLayout(false);
