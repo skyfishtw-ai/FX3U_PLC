@@ -1,4 +1,6 @@
 using System.IO.Ports;
+using System.Net.Sockets;
+using System.Text;
 
 namespace Fx3uPlcMonitor.Communication;
 
@@ -13,12 +15,33 @@ public sealed class Fx3uSerialClient : IFx3uPlcClient
     public const StopBits DefaultStopBits = StopBits.One;
 
     private readonly object _syncRoot = new();
+    private readonly object _epsonLock = new();
     private SerialPort? _serialPort;
+    private TcpClient? _epsonTcpClient;
+    private StreamWriter? _epsonWriter;
     private bool _disposed;
 
     public int ReadTimeoutMs { get; set; } = 1000;
     public int WriteTimeoutMs { get; set; } = 1000;
     public bool VerifyResponseChecksum { get; set; } = true;
+
+    /// <summary>是否在連接 FX3U 序列埠時同步啟動 Epson 手臂連線控制。</summary>
+    public bool EnableEpsonRobotLink { get; set; } = true;
+    public string EpsonHost { get; set; } = "127.0.0.1";
+    public int EpsonCommandPort { get; set; } = 18401;
+
+    public bool IsEpsonConnected
+    {
+        get
+        {
+            lock (_epsonLock)
+            {
+                return _epsonTcpClient is { Connected: true };
+            }
+        }
+    }
+
+    public event Action<string>? EpsonLogMessage;
 
     public bool IsConnected
     {
@@ -85,6 +108,11 @@ public sealed class Fx3uSerialClient : IFx3uPlcClient
             port.DiscardOutBuffer();
             _serialPort = port;
         }
+
+        if (EnableEpsonRobotLink)
+        {
+            ConnectEpsonRobot();
+        }
     }
 
     /// <summary>
@@ -96,6 +124,8 @@ public sealed class Fx3uSerialClient : IFx3uPlcClient
         {
             ClosePortInternal();
         }
+
+        DisconnectEpsonRobot();
     }
 
     /// <summary>
@@ -257,5 +287,95 @@ public sealed class Fx3uSerialClient : IFx3uPlcClient
             ClosePortInternal();
             _disposed = true;
         }
+
+        DisconnectEpsonRobot();
+    }
+
+    /// <summary>
+    /// 連線至 Epson RC+ 7.0 手臂控制器／模擬器指令埠（作為進料連動控制）。
+    /// </summary>
+    public bool ConnectEpsonRobot(string? host = null, int? port = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        string targetHost = string.IsNullOrWhiteSpace(host) ? EpsonHost : host.Trim();
+        int targetPort = port ?? EpsonCommandPort;
+
+        lock (_epsonLock)
+        {
+            DisconnectEpsonRobotInternal();
+            try
+            {
+                var client = new TcpClient();
+                IAsyncResult ar = client.BeginConnect(targetHost, targetPort, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(800)))
+                {
+                    client.Close();
+                    EpsonLogMessage?.Invoke($"[Fx3uSerialClient -> Epson] 待機中：尚未偵測到 Epson 主動監聽 ({targetHost}:{targetPort})，將透過 Bridge (18400) 雙向連動。");
+                    return false;
+                }
+
+                client.EndConnect(ar);
+                _epsonTcpClient = client;
+                _epsonWriter = new StreamWriter(client.GetStream(), new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+                _epsonWriter.WriteLine("START_FEED");
+                EpsonLogMessage?.Invoke($"[Fx3uSerialClient -> Epson] 已連線至 Epson 手臂 ({targetHost}:{targetPort}) 並送出進料啟動指令。");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                EpsonLogMessage?.Invoke($"[Fx3uSerialClient -> Epson] 無法直連 {targetHost}:{targetPort} ({ex.Message})，改由 Bridge (18400) 連動。");
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 中斷 Epson 手臂 TCP 連線。
+    /// </summary>
+    public void DisconnectEpsonRobot()
+    {
+        lock (_epsonLock)
+        {
+            DisconnectEpsonRobotInternal();
+        }
+    }
+
+    /// <summary>
+    /// 送出進料指令給 Epson 手臂（AUTO / RED / SILVER / BLUE）。
+    /// </summary>
+    public bool RequestEpsonFeed(string workpieceType = "AUTO")
+    {
+        lock (_epsonLock)
+        {
+            if (_epsonTcpClient is not { Connected: true } || _epsonWriter is null)
+            {
+                return false;
+            }
+
+            try
+            {
+                string cmd = string.Equals(workpieceType, "AUTO", StringComparison.OrdinalIgnoreCase)
+                    ? "START_FEED"
+                    : $"FEED:{workpieceType.Trim().ToUpperInvariant()}";
+                _epsonWriter.WriteLine(cmd);
+                EpsonLogMessage?.Invoke($"[Fx3uSerialClient -> Epson] 送出進料指令：{cmd}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                EpsonLogMessage?.Invoke($"[Fx3uSerialClient -> Epson] 送出進料指令失敗：{ex.Message}");
+                DisconnectEpsonRobotInternal();
+                return false;
+            }
+        }
+    }
+
+    private void DisconnectEpsonRobotInternal()
+    {
+        try { _epsonWriter?.Dispose(); } catch { }
+        try { _epsonTcpClient?.Close(); } catch { }
+        _epsonWriter = null;
+        _epsonTcpClient = null;
     }
 }

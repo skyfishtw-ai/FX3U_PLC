@@ -23,9 +23,17 @@ public sealed class SequenceFlowControl : UserControl
     private readonly Label _lblLogCount = new();
     private readonly Button _btnClearActionLog = new();
 
+    private readonly SourceCodeTracker _sourceTracker = new();
+    private readonly TabControl _tabSourceCode = new();
+    private readonly RichTextBox _rtbCSharpCode = new();
+    private readonly RichTextBox _rtbJsCode = new();
+    private readonly Label _lblCodeTrackingInfo = new();
+
     private int _actionLogCount;
     private Q2Phase? _lastHighlightedPhase;
     private Q2WorkflowKind? _lastAutoSwitchedKind;
+    private SourceHighlightRange _lastCsRange;
+    private SourceHighlightRange _lastJsRange;
 
     public event Action? ClearActionLogRequested;
     public event Action? OpenWindowRequested;
@@ -42,6 +50,7 @@ public sealed class SequenceFlowControl : UserControl
         BackColor = Color.FromArgb(241, 245, 249);
         BuildLayout();
         PopulateAllWorkflowLists();
+        PopulateSourceViewers();
     }
 
     public void SetInitialActionLogs(IReadOnlyList<string> logs)
@@ -160,6 +169,7 @@ public sealed class SequenceFlowControl : UserControl
             }
 
             HighlightStepLists(phase, activeKind, isEms);
+            UpdateSourceCodeHighlights(phase);
             _lastHighlightedPhase = phase;
         });
     }
@@ -325,7 +335,25 @@ public sealed class SequenceFlowControl : UserControl
         AddFlowTab(Q2WorkflowKind.SingleCycle, "2. 單一循環");
         AddFlowTab(Q2WorkflowKind.ContinuousCycle, "3. 連續循環");
         AddFlowTab(Q2WorkflowKind.SpecialSwap, "4. 指定功能 (換位)");
-        root.Controls.Add(_tabFlows, 0, 1);
+
+        // 2. 中段左右分割：左側四模式流程步驟，右側即時程式碼反白 (C# & JS)
+        var midSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Vertical,
+            Margin = new Padding(0, 0, 0, 8),
+            SplitterWidth = 6
+        };
+        midSplit.Panel1.Controls.Add(_tabFlows);
+        midSplit.Panel2.Controls.Add(CreateSourceViewerGroup());
+        midSplit.SizeChanged += (_, _) =>
+        {
+            if (midSplit.Width > 360)
+            {
+                midSplit.SplitterDistance = (int)(midSplit.Width * 0.56);
+            }
+        };
+        root.Controls.Add(midSplit, 0, 1);
 
         // 3. 動作 Log 區塊
         var grpActionLog = new GroupBox
@@ -464,5 +492,143 @@ public sealed class SequenceFlowControl : UserControl
         }
 
         action();
+    }
+
+    private GroupBox CreateSourceViewerGroup()
+    {
+        var grp = new GroupBox
+        {
+            Text = "即時程式碼執行反白 (C# / JavaScript)",
+            Dock = DockStyle.Fill,
+            BackColor = Color.White,
+            Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
+            Padding = new Padding(6)
+        };
+
+        _lblCodeTrackingInfo.Dock = DockStyle.Top;
+        _lblCodeTrackingInfo.Height = 24;
+        _lblCodeTrackingInfo.Font = new Font("Segoe UI", 8.5F, FontStyle.Bold);
+        _lblCodeTrackingInfo.ForeColor = Color.FromArgb(29, 78, 216);
+        _lblCodeTrackingInfo.Text = "C# Q2StateMachine.cs / JS twin.js";
+
+        _tabSourceCode.Dock = DockStyle.Fill;
+        _tabSourceCode.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+
+        var tabCs = new TabPage("C# (Q2StateMachine.cs)");
+        ConfigureCodeRichTextBox(_rtbCSharpCode);
+        tabCs.Controls.Add(_rtbCSharpCode);
+
+        var tabJs = new TabPage("JavaScript (twin.js)");
+        ConfigureCodeRichTextBox(_rtbJsCode);
+        tabJs.Controls.Add(_rtbJsCode);
+
+        _tabSourceCode.TabPages.Add(tabCs);
+        _tabSourceCode.TabPages.Add(tabJs);
+
+        grp.Controls.Add(_tabSourceCode);
+        grp.Controls.Add(_lblCodeTrackingInfo);
+        return grp;
+    }
+
+    private static void ConfigureCodeRichTextBox(RichTextBox rtb)
+    {
+        rtb.Dock = DockStyle.Fill;
+        rtb.ReadOnly = true;
+        rtb.WordWrap = false;
+        rtb.Font = new Font("Consolas", 9F);
+        rtb.BackColor = Color.FromArgb(15, 23, 42);
+        rtb.ForeColor = Color.FromArgb(226, 232, 240);
+        rtb.ScrollBars = RichTextBoxScrollBars.Both;
+        rtb.HideSelection = false;
+    }
+
+    private void PopulateSourceViewers()
+    {
+        FillCodeBox(_rtbCSharpCode, _sourceTracker.CSharpLines);
+        FillCodeBox(_rtbJsCode, _sourceTracker.JavaScriptLines);
+        UpdateSourceCodeHighlights(Q2Phase.NeedsOriginReturn);
+    }
+
+    private static void FillCodeBox(RichTextBox rtb, string[] lines)
+    {
+        if (lines.Length == 0)
+        {
+            rtb.Text = "// 找不到原始碼檔案";
+            return;
+        }
+
+        var formatted = new string[lines.Length];
+        for (int i = 0; i < lines.Length; i++)
+        {
+            formatted[i] = $"{i + 1,4} | {lines[i]}";
+        }
+
+        rtb.Text = string.Join("\n", formatted);
+    }
+
+    private void UpdateSourceCodeHighlights(Q2Phase phase)
+    {
+        SourceHighlightRange csRange = _sourceTracker.GetCSharpHighlight(phase);
+        SourceHighlightRange jsRange = _sourceTracker.GetJavaScriptHighlight(phase);
+
+        if (csRange != _lastCsRange)
+        {
+            ApplyLineHighlight(_rtbCSharpCode, _lastCsRange, csRange);
+            _lastCsRange = csRange;
+        }
+
+        if (jsRange != _lastJsRange)
+        {
+            ApplyLineHighlight(_rtbJsCode, _lastJsRange, jsRange);
+            _lastJsRange = jsRange;
+        }
+
+        _lblCodeTrackingInfo.Text =
+            $"C# L{csRange.StartLine}~{csRange.EndLine} ({csRange.Description}) ｜ JS L{jsRange.StartLine}~{jsRange.EndLine} ({jsRange.Description})";
+    }
+
+    private static void ApplyLineHighlight(RichTextBox rtb, SourceHighlightRange previous, SourceHighlightRange next)
+    {
+        if (rtb.Lines.Length == 0)
+        {
+            return;
+        }
+
+        if (previous.StartLine > 0)
+        {
+            PaintLineRange(rtb, previous.StartLine, previous.EndLine, Color.FromArgb(15, 23, 42), Color.FromArgb(226, 232, 240));
+        }
+
+        PaintLineRange(rtb, next.StartLine, next.EndLine, Color.FromArgb(254, 240, 138), Color.FromArgb(15, 23, 42));
+
+        int firstChar = rtb.GetFirstCharIndexFromLine(Math.Clamp(next.StartLine - 1, 0, Math.Max(0, rtb.Lines.Length - 1)));
+        if (firstChar >= 0)
+        {
+            rtb.SelectionStart = firstChar;
+            rtb.SelectionLength = 0;
+            rtb.ScrollToCaret();
+        }
+    }
+
+    private static void PaintLineRange(RichTextBox rtb, int startLine, int endLine, Color backColor, Color foreColor)
+    {
+        int maxLine = rtb.Lines.Length - 1;
+        if (maxLine < 0)
+        {
+            return;
+        }
+
+        int sIdx = Math.Clamp(startLine - 1, 0, maxLine);
+        int eIdx = Math.Clamp(endLine - 1, sIdx, maxLine);
+
+        int startChar = rtb.GetFirstCharIndexFromLine(sIdx);
+        int endLineFirst = rtb.GetFirstCharIndexFromLine(eIdx);
+        int length = (endLineFirst + rtb.Lines[eIdx].Length) - startChar;
+        if (startChar >= 0 && length > 0)
+        {
+            rtb.Select(startChar, length);
+            rtb.SelectionBackColor = backColor;
+            rtb.SelectionColor = foreColor;
+        }
     }
 }

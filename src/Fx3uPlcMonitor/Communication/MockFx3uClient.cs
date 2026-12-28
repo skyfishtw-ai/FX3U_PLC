@@ -15,9 +15,15 @@ public sealed class MockFx3uClient : IFx3uPlcClient
     private readonly bool[] _xStates = new bool[Fx3uProtocol.PointCount];
 
     private int _trayPosition; // 0 = p0 (格位0), 1 = p1 (格位1/2), 2 = p2 (格位3)
+    private int _traySubTick;
 
     public bool IsConnected { get; private set; }
     public string PortName => IsConnected ? "MOCK (第二題模擬 PLC)" : string.Empty;
+
+    /// <summary>
+    /// 整列盤每移動一個格位所需的物理步進次數（預設 1，互動模式可設 4 呈現平滑移動）。
+    /// </summary>
+    public int TicksPerTraySlot { get; set; } = 1;
 
     /// <summary>
     /// 是否於每次讀取 X0~X17 時自動依 Y 輸出更新氣壓缸與整列盤極限回饋。
@@ -74,6 +80,7 @@ public sealed class MockFx3uClient : IFx3uPlcClient
             _xStates[MechatronicsQ2Map.X17_EMS] = true;
 
             _trayPosition = 0;
+            _traySubTick = 0;
             IsGripperClosed = false;
             IsConnected = true;
         }
@@ -304,27 +311,31 @@ public sealed class MockFx3uClient : IFx3uPlcClient
         }
 
         // 6. 整列盤馬達 R1 (Y5 前進) / R2 (Y6 後退)；EMS 觸發時馬達立即停止
+        int ticksPerSlot = Math.Max(1, TicksPerTraySlot);
+        int maxTick = ticksPerSlot * 2;
         if (emsNormal)
         {
             if (_yStates[MechatronicsQ2Map.Y5_R1] && !_yStates[MechatronicsQ2Map.Y6_R2])
             {
-                if (_trayPosition < 2)
+                if (_traySubTick < maxTick)
                 {
-                    _trayPosition++;
+                    _traySubTick++;
                 }
             }
             else if (_yStates[MechatronicsQ2Map.Y6_R2] && !_yStates[MechatronicsQ2Map.Y5_R1])
             {
-                if (_trayPosition > 0)
+                if (_traySubTick > 0)
                 {
-                    _trayPosition--;
+                    _traySubTick--;
                 }
             }
         }
 
-        _xStates[MechatronicsQ2Map.X5_p0] = _trayPosition == 0;
-        _xStates[MechatronicsQ2Map.X6_p1] = _trayPosition == 1;
-        _xStates[MechatronicsQ2Map.X7_p2] = _trayPosition == 2;
+        _trayPosition = _traySubTick / ticksPerSlot;
+        bool atExactSlot = (_traySubTick % ticksPerSlot) == 0;
+        _xStates[MechatronicsQ2Map.X5_p0] = atExactSlot && _trayPosition == 0;
+        _xStates[MechatronicsQ2Map.X6_p1] = atExactSlot && _trayPosition == 1;
+        _xStates[MechatronicsQ2Map.X7_p2] = atExactSlot && _trayPosition == 2;
     }
 
     private void EnsureConnected()

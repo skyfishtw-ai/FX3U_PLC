@@ -641,4 +641,75 @@ public class Q2StateMachineTests
         Assert.Equal(Q2WorkflowKind.OriginReturn, Q2WorkflowCatalog.ResolveActiveWorkflowKind(Q2Phase.Step24_ReturnHorizBack, Q2CycleMode.SingleCycle));
         Assert.Equal(Q2WorkflowKind.SpecialSwap, Q2WorkflowCatalog.ResolveActiveWorkflowKind(Q2Phase.Step9_TrayAdvance, Q2CycleMode.SpecialSwap));
     }
+
+    [Fact]
+    public void MultiTickMockClient_EmsAtSlot3_OriginReturnAlwaysReturnsToP0()
+    {
+        using var sim = new MockFx3uClient { TicksPerTraySlot = 4 };
+        sim.Connect("MOCK");
+
+        var config = new Q2Config
+        {
+            SensorSettleDelay = TimeSpan.FromMilliseconds(50),
+            GripperActionDelay = TimeSpan.FromMilliseconds(50)
+        };
+        var sm = new Q2StateMachine(config);
+        DateTime now = new(2026, 12, 17, 5, 0, 0, DateTimeKind.Utc);
+
+        // 先完成原點復歸
+        sim.SetCos1WorkMode(false);
+        Assert.True(sm.RequestOriginReturn(sim.ReadX0ToX17(), now).Accepted);
+        now = RunSimulationUntil(sim, sm, now, () => sm.Phase == Q2Phase.Step1_Standby);
+
+        // 投入方形塑料(中 -> p2/格位3)，走到 Step10 已抵達 p2 時觸發急停
+        sim.SetCos1WorkMode(true);
+        sim.InsertTestWorkpiece(Q2WorkpieceType.SquarePlastic);
+        Assert.True(sm.RequestStartAuto(Q2CycleMode.SingleCycle, sim.ReadX0ToX17(), now).Accepted);
+        now = RunSimulationUntil(sim, sm, now, () => sm.Phase == Q2Phase.Step10_VertDownPlace);
+        Assert.True(sim.ReadX0ToX17()[MechatronicsQ2Map.X7_p2]);
+
+        ApplyCommands(sim, sm.TriggerSoftwareEms(sim.ReadX0ToX17(), sim.ReadY0ToY17(), now));
+        Assert.Equal(Q2Phase.Step22_EmergencyStop, sm.Phase);
+        Assert.True(sm.TryClearSoftwareEms(sim.ReadX0ToX17(), out _));
+
+        // 切換 COS1 復歸後，必須完整退回 P0 (X5_p0 = true)
+        sim.SetCos1WorkMode(false);
+        Assert.True(sm.RequestOriginReturn(sim.ReadX0ToX17(), now).Accepted);
+        RunSimulationUntil(sim, sm, now, () => sm.Phase == Q2Phase.Step1_Standby);
+
+        bool[] finalX = sim.ReadX0ToX17();
+        Assert.True(finalX[MechatronicsQ2Map.X5_p0]);
+        Assert.False(finalX[MechatronicsQ2Map.X6_p1]);
+        Assert.False(finalX[MechatronicsQ2Map.X7_p2]);
+        Assert.Equal(0, sim.TrayPositionIndex);
+    }
+
+    [Fact]
+    public void SourceCodeTracker_LoadsCSharpAndJsAndHighlightsExecutingPhases()
+    {
+        var tracker = new SourceCodeTracker();
+        Assert.NotEmpty(tracker.CSharpLines);
+        Assert.NotEmpty(tracker.JavaScriptLines);
+
+        Q2Phase[] phases =
+        [
+            Q2Phase.Step2_TopDownAndClassify,
+            Q2Phase.Step9_TrayAdvance,
+            Q2Phase.Step22_EmergencyStop,
+            Q2Phase.Step25_ReturnTrayHome,
+            Q2Phase.Step26_ReturnComplete,
+            Q2Phase.ManualMode
+        ];
+
+        foreach (Q2Phase phase in phases)
+        {
+            SourceHighlightRange cs = tracker.GetCSharpHighlight(phase);
+            SourceHighlightRange js = tracker.GetJavaScriptHighlight(phase);
+
+            Assert.InRange(cs.StartLine, 1, tracker.CSharpLines.Length);
+            Assert.InRange(cs.EndLine, cs.StartLine, tracker.CSharpLines.Length);
+            Assert.InRange(js.StartLine, 1, tracker.JavaScriptLines.Length);
+            Assert.InRange(js.EndLine, js.StartLine, tracker.JavaScriptLines.Length);
+        }
+    }
 }

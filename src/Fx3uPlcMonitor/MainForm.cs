@@ -22,6 +22,7 @@ public sealed partial class MainForm : Form
     private readonly ToolTip _pointToolTip = new();
     private readonly List<string> _actionLogs = [];
     private readonly TwinWebSocketServer _twinServer = new();
+    private readonly EpsonRcBridgeServer _epsonBridge = new();
     private SequenceFlowForm? _sequenceFlowForm;
     private IFx3uPlcClient? _plcClient;
     private bool _isPollingInBackground;
@@ -137,6 +138,16 @@ public sealed partial class MainForm : Form
     {
         station5Control.StartAutoRequested += async mode =>
         {
+            if (_plcClient is MockFx3uClient mock && mock.IsConnected)
+            {
+                mock.SetCos1WorkMode(true);
+                if (_q2.Config.RequirePanelCos2Interlock)
+                {
+                    mock.SetCos2Mode(mode);
+                }
+                _currentXStates[MechatronicsQ2Map.X13_COS1] = true;
+            }
+
             Station5CommandResult res = _q2.RequestStartAuto(mode, _currentXStates, DateTime.UtcNow);
             AppendLog($"[第五題] {res.Message}");
             AppendActionLog(res.Accepted ? "啟動自動" : "互鎖阻擋", res.Message);
@@ -151,6 +162,12 @@ public sealed partial class MainForm : Form
 
         station5Control.OriginReturnRequested += async () =>
         {
+            if (_plcClient is MockFx3uClient mock && mock.IsConnected)
+            {
+                mock.SetCos1WorkMode(false);
+                _currentXStates[MechatronicsQ2Map.X13_COS1] = false;
+            }
+
             Station5CommandResult res = _q2.RequestOriginReturn(_currentXStates, DateTime.UtcNow);
             AppendLog($"[第五題] {res.Message}");
             AppendActionLog(res.Accepted ? "原點復歸" : "互鎖阻擋", res.Message);
@@ -284,6 +301,8 @@ public sealed partial class MainForm : Form
         try
         {
             _twinServer.ForceYRequested += HandleTwinForceYRequestedAsync;
+            _twinServer.StartResetRequested += HandleTwinStartResetRequestedAsync;
+            _twinServer.EpsonFeedRequested += HandleTwinEpsonFeedRequestedAsync;
             _twinServer.PacketLogged += OnTwinPacketLogged;
             _twinServer.ClientCountChanged += OnTwinClientCountChanged;
             _twinServer.Start();
@@ -291,7 +310,32 @@ public sealed partial class MainForm : Form
             twinWebViewControl.ConfigureEndpoints(_twinServer.HttpUrl, _twinServer.WebSocketUrl);
             twinWebViewControl.SetInitialPacketHistory(_twinServer.GetPacketHistory());
             twinWebViewControl.UpdateTelemetry(_twinServer.ConnectedClientCount, _twinServer.LastBroadcastLatencyMs, 0);
-            AppendLog($"[3D 數位孿生] WebSocket 伺服器已啟動：HTTP={_twinServer.HttpUrl} ｜ WS={_twinServer.WebSocketUrl}");
+            AppendLog($"[3D 數位孿生] WebSocket 伺服器已啟動：HTTP={_twinServer.HttpUrl} ｜ HTTPS={_twinServer.HttpsUrl} ｜ WS={_twinServer.WebSocketUrl}");
+
+            _epsonBridge.LogMessage += msg =>
+            {
+                if (_isClosing || IsDisposed || Disposing) return;
+                if (!IsHandleCreated)
+                {
+                    AppendLog(msg);
+                    return;
+                }
+                BeginInvoke(new Action(async () =>
+                {
+                    AppendLog(msg);
+                    await _twinServer.BroadcastEpsonLogAsync(msg);
+                }));
+            };
+            _epsonBridge.WorkpieceFed += HandleEpsonWorkpieceFedAsync;
+            _epsonBridge.ConnectionChanged += _ =>
+            {
+                if (!IsDisposed && !Disposing && !_isClosing && IsHandleCreated)
+                {
+                    BeginInvoke(new Action(async () => await _twinServer.BroadcastStateAsync(CreateTwinSnapshot(_plcClient, 0))));
+                }
+            };
+            _epsonBridge.Start();
+            UpdateEpsonServerButtonState();
         }
         catch (Exception ex)
         {
@@ -355,6 +399,40 @@ public sealed partial class MainForm : Form
         ShowSequenceFlowWindow();
     }
 
+    private void BtnEpsonServer_Click(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (_epsonBridge.IsRunning)
+            {
+                _epsonBridge.Stop();
+            }
+            else
+            {
+                _epsonBridge.Start();
+            }
+            UpdateEpsonServerButtonState();
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[Epson Server 錯誤] {ex.Message}");
+        }
+    }
+
+    private void UpdateEpsonServerButtonState()
+    {
+        if (_epsonBridge.IsRunning)
+        {
+            btnEpsonServer.Text = $"Epson Server ({_epsonBridge.Port})";
+            btnEpsonServer.BackColor = Color.FromArgb(22, 163, 74);
+        }
+        else
+        {
+            btnEpsonServer.Text = "開啟 Epson Server";
+            btnEpsonServer.BackColor = Color.FromArgb(51, 65, 85);
+        }
+    }
+
     private void ShowSequenceFlowWindow()
     {
         if (_sequenceFlowForm is null || _sequenceFlowForm.IsDisposed)
@@ -408,7 +486,13 @@ public sealed partial class MainForm : Form
         btnConnect.Enabled = false;
         try
         {
-            IFx3uPlcClient client = useSimulation ? new MockFx3uClient() : new Fx3uSerialClient();
+            IFx3uPlcClient client = useSimulation
+                ? new MockFx3uClient { TicksPerTraySlot = 4 }
+                : new Fx3uSerialClient();
+            if (client is Fx3uSerialClient serialClient)
+            {
+                serialClient.EpsonLogMessage += OnEpsonSerialLogMessage;
+            }
             client.FrameTransmitted += OnClientFrameTransmitted;
             client.FrameReceived += OnClientFrameReceived;
 
@@ -418,7 +502,12 @@ public sealed partial class MainForm : Form
             UpdateConnectionUiState(connected: true, useSimulation ? "模擬模式已連線 (Mock)" : $"已連線 ({selectedPort})");
             AppendLog(useSimulation
                 ? "已啟動離線模擬 PLC 模式（MockFx3uClient：含重量判別、氣壓缸/格位極限與急停互鎖模擬）。"
-                : $"已連線至真實 PLC：{selectedPort}（9600, 7, Even, 1）");
+                : $"已連線至真實 PLC：{selectedPort}（9600, 7, Even, 1），同步啟動 Epson 手臂進料連動。");
+
+            if (!useSimulation && _epsonBridge.IsEpsonClientConnected)
+            {
+                await _epsonBridge.SendCommandToEpsonAsync("START_FEED");
+            }
 
             await PollOnceAsync();
             UpdateTimerState();
@@ -453,6 +542,10 @@ public sealed partial class MainForm : Form
             {
                 if (_plcClient is not null)
                 {
+                    if (_plcClient is Fx3uSerialClient serialClient)
+                    {
+                        serialClient.EpsonLogMessage -= OnEpsonSerialLogMessage;
+                    }
                     _plcClient.FrameTransmitted -= OnClientFrameTransmitted;
                     _plcClient.FrameReceived -= OnClientFrameReceived;
                     _plcClient.Disconnect();
@@ -817,7 +910,12 @@ public sealed partial class MainForm : Form
             _currentYStates,
             connected,
             isSimulation,
-            pollLatencyMs);
+            pollLatencyMs) with
+        {
+            EpsonConnected = _epsonBridge.IsEpsonClientConnected,
+            EpsonServerPort = _epsonBridge.Port > 0 ? _epsonBridge.Port : EpsonRcBridgeServer.DefaultPort,
+            EpsonEndpoint = _epsonBridge.ClientEndpoint
+        };
     }
 
     private async Task BroadcastCurrentStateAsync(double pollLatencyMs)
@@ -846,6 +944,164 @@ public sealed partial class MainForm : Form
                 _twinServer.LastBroadcastLatencyMs,
                 snapshot.PollLatencyMs);
         }
+    }
+
+    private async Task<TwinCommandAck> HandleTwinEpsonFeedRequestedAsync(TwinEpsonFeedRequest req)
+    {
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (!_epsonBridge.IsEpsonClientConnected)
+        {
+            return new TwinCommandAck
+            {
+                Type = "commandAck",
+                Accepted = false,
+                Message = $"Epson 手臂尚未連線至 Server (Port {_epsonBridge.Port})，必須連線成功才可動作！",
+                TimestampUtcMs = nowMs
+            };
+        }
+
+        string cmd = string.IsNullOrWhiteSpace(req.Command) ? "START_FEED" : req.Command.Trim().ToUpperInvariant();
+        bool sent = await _epsonBridge.SendCommandToEpsonAsync(cmd);
+        return new TwinCommandAck
+        {
+            Type = "commandAck",
+            Accepted = sent,
+            Message = sent
+                ? $"已送出 Epson 進料指令：{cmd}"
+                : "送出 Epson 進料指令失敗，請確認手臂連線狀態。",
+            TimestampUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        };
+    }
+
+    private void OnEpsonSerialLogMessage(string msg)
+    {
+        if (IsDisposed || Disposing) return;
+        BeginInvoke(new Action(() => AppendLog(msg)));
+    }
+
+    private Task<bool> HandleEpsonWorkpieceFedAsync(Q2WorkpieceType wpType, string rawArg)
+    {
+        if (_isClosing || IsDisposed || Disposing)
+        {
+            return Task.FromResult(false);
+        }
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BeginInvoke(new Action(async () =>
+        {
+            try
+            {
+                if (_plcClient is MockFx3uClient mock && mock.IsConnected)
+                {
+                    AppendLog($"[Epson RC+ 7.0] 收到入料通知 ({rawArg})，投入工件並繼續數位孿生分揀動作");
+                    mock.InsertTestWorkpiece(wpType);
+                    await PollOnceAsync();
+
+                    if (_plcClient == mock && mock.IsConnected)
+                    {
+                        mock.SetStartResetButton(true);
+                        await PollOnceAsync();
+                    }
+
+                    if (_plcClient == mock && mock.IsConnected)
+                    {
+                        mock.SetStartResetButton(false);
+                        await PollOnceAsync();
+                    }
+
+                    tcs.TrySetResult(true);
+                }
+                else if (_plcClient is Fx3uSerialClient { IsConnected: true })
+                {
+                    AppendLog($"[Epson 手臂進料] 已放入工件 ({rawArg})，實體 PLC ({((Fx3uSerialClient)_plcClient).PortName}) 由感測器 s0/s1/s2 接手後續分揀。");
+                    tcs.TrySetResult(true);
+                }
+                else
+                {
+                    AppendLog($"[Epson RC+ 7.0] 收到入料通知 ({rawArg})，但目前 PLC 尚未連線。");
+                    tcs.TrySetResult(false);
+                }
+            }
+            catch
+            {
+                tcs.TrySetResult(false);
+            }
+        }));
+
+        return tcs.Task;
+    }
+
+    private Task<TwinCommandAck> HandleTwinStartResetRequestedAsync()
+    {
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (_isClosing || IsDisposed || Disposing)
+        {
+            return Task.FromResult(new TwinCommandAck
+            {
+                Type = "commandAck",
+                Accepted = false,
+                PointIndex = MechatronicsQ2Map.X16_ST_RST,
+                TurnOn = false,
+                Message = "視窗正在關閉，拒絕 ST/RST 指令。",
+                TimestampUtcMs = nowMs
+            });
+        }
+
+        var tcs = new TaskCompletionSource<TwinCommandAck>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BeginInvoke(new Action(async () =>
+        {
+            try
+            {
+                if (_plcClient is MockFx3uClient mock && mock.IsConnected)
+                {
+                    AppendLog("[3D 數位孿生] 觸發 ST/RST (X16) 啟動/復歸脈衝");
+                    mock.SetStartResetButton(true);
+                    await PollOnceAsync();
+
+                    if (_plcClient == mock && mock.IsConnected)
+                    {
+                        mock.SetStartResetButton(false);
+                        await PollOnceAsync();
+                    }
+
+                    tcs.TrySetResult(new TwinCommandAck
+                    {
+                        Type = "commandAck",
+                        Accepted = true,
+                        PointIndex = MechatronicsQ2Map.X16_ST_RST,
+                        TurnOn = true,
+                        Message = "已送出 ST/RST (X16) 啟動/復歸脈衝。",
+                        TimestampUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    });
+                }
+                else
+                {
+                    tcs.TrySetResult(new TwinCommandAck
+                    {
+                        Type = "commandAck",
+                        Accepted = false,
+                        PointIndex = MechatronicsQ2Map.X16_ST_RST,
+                        TurnOn = false,
+                        Message = "請先連線（離線模擬模式支援網頁觸發 ST/RST）。",
+                        TimestampUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                tcs.TrySetResult(new TwinCommandAck
+                {
+                    Type = "commandAck",
+                    Accepted = false,
+                    PointIndex = MechatronicsQ2Map.X16_ST_RST,
+                    TurnOn = false,
+                    Message = $"ST/RST 執行失敗：{ex.Message}",
+                    TimestampUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                });
+            }
+        }));
+
+        return tcs.Task;
     }
 
     private async Task<TwinCommandAck> HandleTwinForceYRequestedAsync(TwinForceYRequest req)
@@ -1160,6 +1416,10 @@ public sealed partial class MainForm : Form
         pollTimer.Stop();
 
         _twinServer.ForceYRequested -= HandleTwinForceYRequestedAsync;
+        _twinServer.StartResetRequested -= HandleTwinStartResetRequestedAsync;
+        _twinServer.EpsonFeedRequested -= HandleTwinEpsonFeedRequestedAsync;
+        _epsonBridge.WorkpieceFed -= HandleEpsonWorkpieceFedAsync;
+        _epsonBridge.Dispose();
         _twinServer.PacketLogged -= OnTwinPacketLogged;
         _twinServer.ClientCountChanged -= OnTwinClientCountChanged;
         _twinServer.Dispose();

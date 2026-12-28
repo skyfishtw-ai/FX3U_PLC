@@ -1,0 +1,653 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FX3U PLC 監控 → 機丙第五題 → 3D 數位孿生：100% 完整開發歷程</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg-card: #111a2e;
+      --bg-elevated: #17233d;
+      --border: #263554;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-green: #22c55e;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+      --accent-purple: #a78bfa;
+      --code-bg: #070c17;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: "Cascadia Code", "Consolas", monospace; }
+    .layout {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      min-height: 100vh;
+    }
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: #080d1a;
+      border-right: 1px solid var(--border);
+      padding: 20px 16px;
+    }
+    .brand {
+      font-size: 16px;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 6px;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
+    .search-box {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text);
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+    .nav-group-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin: 16px 0 6px;
+      font-weight: 700;
+    }
+    .nav-link {
+      display: block;
+      padding: 7px 10px;
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 13px;
+      margin-bottom: 3px;
+    }
+    .nav-link:hover {
+      background: var(--bg-elevated);
+      text-decoration: none;
+    }
+    .main {
+      padding: 28px 36px 80px;
+      max-width: 1280px;
+    }
+    .hero {
+      background: linear-gradient(135deg, #102042 0%, #0f172a 65%, #112a2e 100%);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 26px 28px;
+      margin-bottom: 24px;
+    }
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      color: #fff;
+    }
+    .hero p {
+      margin: 0 0 18px;
+      color: #cbd5e1;
+      font-size: 14px;
+    }
+    .flow-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .flow-node {
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #e0f2fe;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    .flow-arrow { color: var(--text-muted); font-weight: 700; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    .kpi-card {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi-val {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--accent);
+    }
+    .kpi-lbl {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .section-title {
+      font-size: 20px;
+      font-weight: 800;
+      margin: 34px 0 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      color: #fff;
+    }
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .pill-btn {
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text);
+      padding: 6px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .pill-btn.active {
+      background: var(--accent);
+      color: #082f49;
+      border-color: var(--accent);
+    }
+    .timeline-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .timeline-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .b-p1 { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+    .b-p2 { background: rgba(167, 139, 250, 0.18); color: #c4b5fd; }
+    .b-p3 { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+    .b-p4 { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+    .b-git { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+    .time-tag { font-size: 12px; color: var(--text-muted); font-family: monospace; }
+    .prompt-box {
+      background: #172554;
+      border-left: 4px solid var(--accent);
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin: 8px 0 12px;
+      font-size: 13.5px;
+      white-space: pre-wrap;
+    }
+    .cot-box {
+      background: var(--bg-elevated);
+      border-left: 4px solid var(--accent-purple);
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin: 8px 0 12px;
+      font-size: 13px;
+    }
+    .cot-box h4, .cmd-box h4, .files-box h4 {
+      margin: 0 0 6px;
+      font-size: 12.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+    .cmd-pre {
+      position: relative;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      font-size: 12.5px;
+      color: #a5f3fc;
+      margin: 6px 0;
+    }
+    .copy-btn {
+      float: right;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #e2e8f0;
+      border-radius: 5px;
+      padding: 2px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: #334155; }
+    .file-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .file-item {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .file-path { color: #86efac; font-family: monospace; word-break: break-all; }
+    .file-meta { color: var(--text-muted); white-space: nowrap; }
+    .board-msg {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin-bottom: 10px;
+    }
+    .board-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      margin-bottom: 6px;
+      color: var(--text-muted);
+    }
+    .board-agent { font-weight: 800; color: var(--accent); }
+    .board-body {
+      font-size: 13px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .md-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .md-viewer {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 24px;
+    }
+    .md-rendered h1, .md-rendered h2, .md-rendered h3 { color: #fff; margin-top: 18px; }
+    .md-rendered table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 13px;
+    }
+    .md-rendered th, .md-rendered td {
+      border: 1px solid var(--border);
+      padding: 7px 10px;
+      text-align: left;
+    }
+    .md-rendered th { background: var(--bg-elevated); }
+    .md-rendered pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      padding: 12px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 12.5px;
+    }
+    .md-raw {
+      width: 100%;
+      min-height: 440px;
+      background: var(--code-bg);
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      font-family: monospace;
+      font-size: 12.5px;
+      white-space: pre-wrap;
+    }
+    .hidden { display: none !important; }
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">FX3U 完整開發歷程檔案館</div>
+      <div class="brand-sub">Vibe Coding → 實體 PLC → 機丙五 → 3D 數位孿生</div>
+      <input id="global-search" class="search-box" type="search" placeholder="搜尋指令、檔案、CoT、看板..." />
+
+      <div class="nav-group-title">章節導覽</div>
+      <a class="nav-link" href="#sec-overview">0. 專案演進總覽</a>
+      <a class="nav-link" href="#sec-timeline">1. 對話、CoT 決策與實作時間軸</a>
+      <a class="nav-link" href="#sec-commands">2. 全部終端指令手冊</a>
+      <a class="nav-link" href="#sec-git">3. Git Commit 與產出檔案總表</a>
+      <a class="nav-link" href="#sec-swarm">4. Swarm / Teamwork 看板全紀錄 (#1~#28)</a>
+      <a class="nav-link" href="#sec-md">5. 全部 7 份 MD 文件全文</a>
+
+      <div class="nav-group-title">GitHub 倉庫</div>
+      <a class="nav-link" href="https://github.com/skyfishtw-ai/FX3U_PLC" target="_blank" rel="noopener">skyfishtw-ai/FX3U_PLC ↗</a>
+    </aside>
+
+    <main class="main">
+      <section id="sec-overview" class="hero">
+        <h1>三菱 PLC FX3U 監控 → 機電整合丙級第五題 → 3D 數位孿生（100% 完整歷程）</h1>
+        <p>本頁面完整彙整從零開始 Vibe Coding 的全部使用者對話、CoT 思考與勘誤決策、所有終端機指令、產出與修改檔案清單、28 則 Swarm/Teamwork 看板訊息、以及 MD 資料夾內 7 份完整 Markdown 文件。</p>
+        <div class="flow-strip">
+          <span class="flow-node">Phase 1: 實體 FX3U 監控 (v1.0)</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">Phase 2: /plan /grill-me /swarm 機丙五 (v2.0)</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">Phase 3: 動作流程視窗 &amp; 動作 Log</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">Phase 4: Integrity Mode 3D 數位孿生</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">GitHub main (3339fb1)</span>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-val">3 Commits</div><div class="kpi-lbl">a56677a → d900589 → 3339fb1</div></div>
+          <div class="kpi-card"><div class="kpi-val">75 / 75</div><div class="kpi-lbl">xUnit 單元與端對端測試全數通過</div></div>
+          <div class="kpi-card"><div class="kpi-val">28 則</div><div class="kpi-lbl">Swarm / Teamwork 看板協作紀錄</div></div>
+          <div class="kpi-card"><div class="kpi-val">7 份 MD</div><div class="kpi-lbl">MD/01 ~ 07 完整技術文件</div></div>
+          <div class="kpi-card"><div class="kpi-val">0 Error</div><div class="kpi-lbl">Headless Edge WebGL 3D 渲染實測</div></div>
+        </div>
+      </section>
+
+      <h2 id="sec-timeline" class="section-title">1. 對話、CoT 思考決策、指令與檔案時間軸</h2>
+      <div class="filter-bar" id="phase-filter">
+        <button class="pill-btn active" data-phase="all">全部階段</button>
+        <button class="pill-btn" data-phase="p1">Phase 1：實體 PLC 監控</button>
+        <button class="pill-btn" data-phase="p2">Phase 2：/plan /grill-me &amp; Swarm 機丙五</button>
+        <button class="pill-btn" data-phase="p3">Phase 3：動作流程視窗 &amp; 動作 Log</button>
+        <button class="pill-btn" data-phase="p4">Phase 4：3D 數位孿生 &amp; Integrity</button>
+      </div>
+      <div id="timeline-container"></div>
+
+      <h2 id="sec-commands" class="section-title">2. 全部終端指令手冊（含用途與實測結果）</h2>
+      <div id="commands-container"></div>
+
+      <h2 id="sec-git" class="section-title">3. Git Commit 與產出檔案總表</h2>
+      <div id="git-container"></div>
+
+      <h2 id="sec-swarm" class="section-title">4. Swarm / Teamwork 看板全紀錄（#1 ~ #28）</h2>
+      <div class="filter-bar" id="board-filter">
+        <button class="pill-btn active" data-agent="all">全部成員</button>
+        <button class="pill-btn" data-agent="coordinator">coordinator</button>
+        <button class="pill-btn" data-agent="plc-mapping">plc-mapping</button>
+        <button class="pill-btn" data-agent="winform-ui">winform-ui</button>
+        <button class="pill-btn" data-agent="qa-test">qa-test</button>
+        <button class="pill-btn" data-agent="verifier">verifier</button>
+        <button class="pill-btn" data-agent="twin-ws-server">twin-ws-server</button>
+        <button class="pill-btn" data-agent="twin-3d-scene">twin-3d-scene</button>
+        <button class="pill-btn" data-agent="twin-winform-ui">twin-winform-ui</button>
+        <button class="pill-btn" data-agent="auditor">auditor</button>
+      </div>
+      <div id="board-container"></div>
+
+      <h2 id="sec-md" class="section-title">5. MD 資料夾全部 7 份技術文件（100% 原文）</h2>
+      <div class="md-tabs" id="md-tabs"></div>
+      <div style="margin-bottom: 10px;">
+        <button id="btn-toggle-raw-md" class="pill-btn">切換原始 Markdown / 渲染檢視</button>
+      </div>
+      <div class="md-viewer">
+        <div id="md-rendered" class="md-rendered"></div>
+        <textarea id="md-raw" class="md-raw hidden" readonly></textarea>
+      </div>
+    </main>
+  </div>
+
+  <script type="application/json" id="md-data">[{"name":"01_需求分析與協定勘誤.md","content":"# Step 1：機丙機台監控（三菱 PLC FX3U）需求分析與協定勘誤\n\n## 1. 需求摘要\n\n依據 [Step1.機丙機台監控_FX3U.txt](file:///c:/Users/User/Desktop/antigavity%20_IDE/需求/Step1.機丙機台監控_FX3U.txt)，本系統目標為使用 **C# / Visual Studio 2026** 建立一套連接真實 **三菱 PLC FX3U** 之監控與控制介面，包含以下核心規格：\n\n| 項目 | 規格說明 |\n| --- | --- |\n| 開發環境 | C# / Visual Studio 2026 (.NET 10 Windows Forms) |\n| 通訊介面 | RS-232 / USB-to-RS422(SC-09) Serial Port |\n| 序列埠參數 | `9600 bps`、`7 Data Bits`、`Even Parity`、`1 Stop Bit` |\n| 架構要求 | 通訊協定與序列埠收發邏輯獨立封裝成專屬 Class |\n| 輸出控制 | 16 顆按鈕對應 `Y0~Y7`、`Y10~Y17`；依據目前畫面記錄的 Y 讀取狀態反向切換（目前 OFF → 送 ON；目前 ON → 送 OFF） |\n| 狀態監控 | 32 顆燈號對應 `Y0~Y7`、`Y10~Y17` 與 `X0~X7`、`X10~X17`；ON 亮綠燈、OFF 熄滅 |\n\n---\n\n## 2. 三菱 FX3U 程式埠通訊協定解析\n\n三菱 FX 系列程式埠（Programming Port）使用 ASCII 編碼框架，前後分別以 `STX (0x02)` 與 `ETX (0x03)` 包覆，結尾附加 2 位元組的檢查碼（Checksum）。\n\n### 2.1 Checksum 計算規則\n\n將 `STX (0x02)` **之後**至 `ETX (0x03)`（含 `0x03`）的所有位元組相加，取最低位元組（`sum \u0026 0xFF`），再轉成 2 碼大寫十六進位 ASCII 字元。\n\n### 2.2 讀取指令格式\n\n- **讀取 Y0~Y17（2 Bytes）**\n  - Hex：`02 30 30 30 41 30 30 32 03 36 36`\n  - ASCII：`\u003cSTX\u003e000A002\u003cETX\u003e66`\n  - 說明：`0`（讀取 CMD）、`00A0`（Y0 起始位元組記憶體位址）、`02`（讀取 2 bytes = 16 bits）、Checksum = `(0x30+0x30+0x30+0x41+0x30+0x30+0x32+0x03) \u0026 0xFF = 0x66` → `\"66\"`。\n\n- **讀取 X0~X17（2 Bytes）**\n  - Hex：`02 30 30 30 38 30 30 32 03 35 44`\n  - ASCII：`\u003cSTX\u003e0008002\u003cETX\u003e5D`\n  - 說明：`0`（讀取 CMD）、`0080`（X0 起始位元組記憶體位址）、`02`（讀取 2 bytes = 16 bits）、Checksum = `0x5D` → `\"5D\"`。\n\n### 2.3 回傳資料解析（4 個 ASCII Hex Nibble）\n\nPLC 回傳格式為 8 bytes：`02 [D0] [D1] [D2] [D3] 03 [CS1] [CS2]`。\n\n4 個 ASCII Hex 字元對應到 2 個 Byte（每個 Byte 先高半部 Nibble 再低半部 Nibble）：\n\n| 位置 | 代表接點 | Bit 0 (`0x1`) | Bit 1 (`0x2`) | Bit 2 (`0x4`) | Bit 3 (`0x8`) |\n| --- | --- | --- | --- | --- | --- |\n| 第 1 個字元 `D0` | `Y4~Y7` / `X4~X7` | Y4 / X4 | Y5 / X5 | Y6 / X6 | Y7 / X7 |\n| 第 2 個字元 `D1` | `Y0~Y3` / `X0~X3` | Y0 / X0 | Y1 / X1 | Y2 / X2 | Y3 / X3 |\n| 第 3 個字元 `D2` | `Y14~Y17` / `X14~X17` | Y14 / X14 | Y15 / X15 | Y16 / X16 | Y17 / X17 |\n| 第 4 個字元 `D3` | `Y10~Y13` / `X10~X13` | Y10 / X10 | Y11 / X11 | Y12 / X12 | Y13 / X13 |\n\n以範例 `02 35 35 38 34 ...`（ASCII `\"5584\"`）驗證：\n- `D0 = \u00275\u0027` (`0b0101`) → bit0(4) ON、bit2(6) ON\n- `D1 = \u00275\u0027` (`0b0101`) → bit0(0) ON、bit2(2) ON\n- `D2 = \u00278\u0027` (`0b1000`) → bit3(17) ON\n- `D3 = \u00274\u0027` (`0b0100`) → bit2(12) ON\n\n### 2.4 強制 Y 接點 ON / OFF 指令\n\n- 命令碼：`7` (`0x37`) = Force ON；`8` (`0x38`) = Force OFF\n- 裝置位址（FX3U Y 位元編號 `0x0500` ~ `0x050F`，採低位元組在前）：\n  - `Y0` ~ `Y7`：`\"0005\"` ~ `\"0705\"`\n  - `Y10` ~ `Y17`：`\"0805\"` ~ `\"0F05\"`\n- 經逐行程式比對，需求檔第 37~83 行共 32 條指令的 Checksum **100% 符合**標準 FX Checksum 演算法。\n- PLC 收到 Force 指令後，正常會回覆 `0x06` (`ACK`)，錯誤則回覆 `0x15` (`NAK`)。\n\n---\n\n## 3. 需求文件範例勘誤紀錄\n\n在驗證 [Step1.機丙機台監控_FX3U.txt](file:///c:/Users/User/Desktop/antigavity%20_IDE/需求/Step1.機丙機台監控_FX3U.txt) 時，發現兩處**範例說明筆誤**（不影響真實 PLC 指令，但開發與測試時必須特別留意）：\n\n1. **回傳範例 Checksum 筆誤（第 18、28 行）**\n   - 需求文件範例寫：`02 35 35 38 34 03 43 33`（Checksum = `\"C3\"`）\n   - 實際計算：`0x35 (\u00275\u0027) + 0x35 (\u00275\u0027) + 0x38 (\u00278\u0027) + 0x34 (\u00274\u0027) + 0x03 = 0xD9`（應為 `44 39`，即 `\"D9\"`）。\n   - 實作對策：通訊類別預設對真實 PLC 回傳進行嚴格 Checksum 驗證（真實 FX3U 會回 `D9`），同時將解析函式設計為可清楚回報 Checksum 錯誤細節，方便現場除錯。\n2. **讀取 X0~X17 範例文字筆誤（第 30~33 行）**\n   - 第 30~33 行說明文字複製自 Y 段，誤寫為 `Y4~Y7`、`Y0~Y3` 等，實際應為 `X4~X7`、`X0~X3`、`X14~X17`、`X10~X13`。\n   - 第 30 行寫 `35，代表ASCII code: 5。表示X4:ON和X7:ON`，二進位 `0x5 = 0101` 對應 bit0 與 bit2，實際為 **X4:ON 與 X6:ON**（如第 20 行 Y4、Y6 的描述才正確）。\n"},{"name":"02_架構設計與類別說明.md","content":"# 機丙機台監控（三菱 PLC FX3U）架構設計與類別說明\n\n## 1. 專案目錄與方案結構\n\n本方案使用 Visual Studio 2026 / .NET 10 Windows Forms 建立，方案檔為 [Fx3uPlcMonitor.sln](file:///c:/Users/User/Desktop/antigavity%20_IDE/Fx3uPlcMonitor.sln)：\n\n```text\nc:\\Users\\User\\Desktop\\antigavity _IDE\\\n├── Fx3uPlcMonitor.sln\n├── 需求\\\n│   └── Step1.機丙機台監控_FX3U.txt\n├── MD\\\n│   ├── 01_需求分析與協定勘誤.md\n│   ├── 02_架構設計與類別說明.md\n│   └── 03_實作過程與驗證紀錄.md\n├── src\\Fx3uPlcMonitor\\\n│   ├── Fx3uPlcMonitor.csproj\n│   ├── Program.cs\n│   ├── MainForm.cs / MainForm.Designer.cs\n│   ├── Communication\\\n│   │   ├── IFx3uPlcClient.cs\n│   │   ├── Fx3uProtocol.cs\n│   │   ├── Fx3uSerialClient.cs\n│   │   └── Fx3uSimulatedClient.cs\n│   └── Controls\\\n│       └── LedIndicator.cs\n└── tests\\Fx3uPlcMonitor.Tests\\\n    ├── Fx3uPlcMonitor.Tests.csproj\n    └── Fx3uProtocolTests.cs\n```\n\n---\n\n## 2. 獨立通訊類別設計\n\n依需求第 4 點「將此通訊方式獨立一個 class」，將協定封包運算與序列埠實體 I/O 分層獨立於 `Fx3uPlcMonitor.Communication` 命名空間：\n\n### 2.1 `Fx3uProtocol`（協定編解碼與校驗和類別）\n檔案：[Fx3uProtocol.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Communication/Fx3uProtocol.cs)\n\n- `GetPointName(prefix, pointIndex)`：將線性索引 `0..15` 轉為八進位 PLC 點位名稱（`0..7` → `Y0..Y7` / `X0..X7`；`8..15` → `Y10..Y17` / `X10..X17`）。\n- `ComputeChecksum(payloadThroughEtx)`：實作三菱 FX 校驗和計算，對 `STX` 之後至 `ETX`（含）的所有位元組求和取 `\u0026 0xFF`，轉為 2 碼大寫十六進位 ASCII。\n- `BuildReadY0ToY17Command()`：產生 `02 30 30 30 41 30 30 32 03 36 36`。\n- `BuildReadX0ToX17Command()`：產生 `02 30 30 30 38 30 30 32 03 35 44`。\n- `BuildForceYCommand(pointIndex, turnOn)`：產生 `Y0~Y17` 強制 `ON`（CMD `\u00277\u0027`）或 `OFF`（CMD `\u00278\u0027`）之完整 9-byte 框架。\n- `ParseBitStatesResponse(frame, verifyChecksum)`：解析 8-byte 回傳封包，檢查 `STX`/`ETX` 與 Checksum，依序拆解 `D0`（4~7）、`D1`（0~3）、`D2`（14~17）、`D3`（10~13）共 16 個接點為 `bool[16]`。\n\n### 2.2 `Fx3uSerialClient`（獨立序列埠通訊類別）\n檔案：[Fx3uSerialClient.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Communication/Fx3uSerialClient.cs)\n\n- 實作介面 [IFx3uPlcClient.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Communication/IFx3uPlcClient.cs)。\n- 序列埠固定參數：`9600 bps`、`DataBits = 7`、`Parity = Parity.Even`、`StopBits = StopBits.One`。\n- 執行緒安全（Thread-Safe）：內部使用 `lock (_syncRoot)` 確保輪詢讀取與按鈕強制輸出指令不會在序列埠上交錯重疊；事件 `FrameTransmitted` 與 `FrameReceived` 於釋放鎖後觸發，避免 UI 執行緒互鎖。\n- 核心方法：\n  - `Connect(portName)` / `Disconnect()`\n  - `ReadY0ToY17()` / `ReadX0ToX17()`\n  - `ForceY(pointIndex, turnOn)`（檢查 PLC 回應 `ACK 0x06` / `NAK 0x15`）\n  - `ToggleY(pointIndex, currentReadState)`（目前 OFF 則送 ON；目前 ON 則送 OFF）\n\n### 2.3 `Fx3uSimulatedClient`（離線模擬輔助類別）\n檔案：[Fx3uSimulatedClient.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Communication/Fx3uSimulatedClient.cs)\n\n- 提供在無真實 FX3U PLC 硬體連接時，可透過畫面「離線模擬」核取方塊驗證按鈕反相邏輯、32 顆燈號與實際 TX/RX Hex 封包格式。\n\n---\n\n## 3. WinForms 人機介面設計\n\n### 3.1 自訂燈號元件 `LedIndicator`\n檔案：[LedIndicator.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Controls/LedIndicator.cs)\n\n- 透過 GDI+ 雙重緩衝繪製圓形工業燈號：`IsOn = true` 時呈現亮綠色與微弱外圈光暈；`IsOn = false` 時呈現深灰熄滅狀態。\n\n### 3.2 主視窗 `MainForm`\n檔案：[MainForm.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/MainForm.cs) / [MainForm.Designer.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/MainForm.Designer.cs)\n\n1. **連線工具列**：COM Port 下拉選單、重新掃描按鈕、序列埠參數顯示（`9600, 7, Even, 1`）、連線/中斷按鈕、輪詢週期選擇（`200 / 300 / 500 / 1000 ms` 或停止自動）、立即讀取按鈕、連線狀態指示。\n2. **X 輸入點監控區（16 顆燈號）**：`X0~X7`（第一列）與 `X10~X17`（第二列）。\n3. **Y 輸出點監控與強制控制區（16 顆燈號 + 16 顆按鈕）**：\n   - `Y0~Y7`（第一列）與 `Y10~Y17`（第二列）。\n   - 畫面上透過 `_currentYStates[16]` 記錄目前從 PLC 讀取到的 Y 狀態。\n   - 按下按鈕時以非同步背景 I/O 執行 `ToggleY(index, _currentYStates[index])`，並立即重新讀取 Y/X 狀態同步更新所有燈號與按鈕文字（`Y0 (OFF)` ↔ `Y0 (ON)`）。\n4. **通訊封包紀錄區**：顯示時間戳記與 TX/RX Hex 封包，支援勾選是否顯示自動輪詢封包與清除紀錄。\n"},{"name":"03_實作過程與驗證紀錄.md","content":"# 機丙機台監控（三菱 PLC FX3U）實作過程與驗證紀錄\n\n## 1. 實作步驟紀錄\n\n1. **需求解析與協定檢查**\n   - 解析 [Step1.機丙機台監控_FX3U.txt](file:///c:/Users/User/Desktop/antigavity%20_IDE/需求/Step1.機丙機台監控_FX3U.txt) 中的序列埠設定（`9600, 7, Even, 1`）、32 顆 X/Y 讀取燈號與 16 顆 Y 強制切換按鈕規格。\n   - 透過腳本逐行驗證 34 條指令（讀取 Y、讀取 X、32 條強制 Y ON/OFF）的 Checksum，確認所有指令位元組皆符合三菱 FX 程式埠通訊協定，並將兩處範例說明文字筆誤記錄於 [01_需求分析與協定勘誤.md](file:///c:/Users/User/Desktop/antigavity%20_IDE/MD/01_需求分析與協定勘誤.md)。\n\n2. **建立方案與獨立通訊類別**\n   - 建立 Visual Studio 方案 [Fx3uPlcMonitor.sln](file:///c:/Users/User/Desktop/antigavity%20_IDE/Fx3uPlcMonitor.sln)（Target Framework: `net10.0-windows`）。\n   - 於 [Fx3uProtocol.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Communication/Fx3uProtocol.cs) 實作純靜態協定編解碼工具。\n   - 於 [Fx3uSerialClient.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Communication/Fx3uSerialClient.cs) 實作獨立序列埠通訊類別（`System.IO.Ports.SerialPort`），並確保所有序列埠讀寫以 `lock (_syncRoot)` 互斥同步，同時在鎖外觸發 `FrameTransmitted` / `FrameReceived` 事件避免 UI 互鎖。\n   - 於 [Fx3uSimulatedClient.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Communication/Fx3uSimulatedClient.cs) 提供可選的離線模擬模式，方便在無實體 PLC 連線時驗證操作流程與 TX/RX Hex 封包。\n\n3. **建立 WinForms 監控與控制介面**\n   - 實作圓形 LED 燈號元件 [LedIndicator.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Controls/LedIndicator.cs)（ON 亮綠燈、OFF 熄滅）。\n   - 實作主視窗 [MainForm.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/MainForm.cs) 與 [MainForm.Designer.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/MainForm.Designer.cs)：\n     - 上方連線工具列（COM Port 選擇、重新掃描、`9600, 7, Even, 1` 規格顯示、連線/中斷、輪詢週期、立即讀取）。\n     - 中上區 `X0~X7 / X10~X17` 共 16 顆綠色狀態燈號。\n     - 中下區 `Y0~Y7 / Y10~Y17` 共 16 顆綠色狀態燈號 + 16 顆強制反相切換按鈕（依目前讀取到的 Y 狀態自動決定送出 ON 或 OFF）。\n     - 下方通訊封包紀錄區（顯示 TX/RX Hex）。\n\n4. **單元測試建立與修訂**\n   - 撰寫 [Fx3uProtocolTests.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/tests/Fx3uPlcMonitor.Tests/Fx3uProtocolTests.cs) 測試集，涵蓋讀取 X/Y 指令、全部 32 條 Force Y ON/OFF 指令比對、`5584` 回傳封包解碼、Checksum 嚴格驗證與模擬器切換測試。\n   - 首次建置時測試檔遺漏 `using Xunit;`，補上後重新建置與測試通過。\n\n---\n\n## 2. 建置與測試驗證結果\n\n執行指令：\n\n```powershell\ndotnet test Fx3uPlcMonitor.sln --verbosity normal\n```\n\n實測輸出摘要：\n- 建置結果：`建置成功。 0 個警告 0 個錯誤`\n- 測試結果：`測試回合成功。 測試數總計: 38，通過: 38`（涵蓋 `BuildReadY0ToY17Command_MatchesSpecExactBytes`、`BuildReadX0ToX17Command_MatchesSpecExactBytes`、`BuildForceYCommand_All32SpecCommands_MatchExactBytes` 32 組測試資料、`ParseBitStatesResponse_5584Frame_DecodesCorrectOctalPoints`、`ParseBitStatesResponse_InvalidChecksum_ThrowsWhenStrict`、`GetPointName_MapsOctalAddressesCorrectly`、`ToggleY_InSimulatedClient_FlipsBasedOnCurrentReadState`）。\n\n\u003e 註：本機未連接實體三菱 FX3U PLC 硬體，因此實體序列埠連線收發尚未於真實 PLC 上實測；所有封包位元組皆已透過單元測試與 [Step1.機丙機台監控_FX3U.txt](file:///c:/Users/User/Desktop/antigavity%20_IDE/需求/Step1.機丙機台監控_FX3U.txt) 逐位元組比對驗證一致。\n\n---\n\n## 3. Visual Studio 2026 開啟與實機操作說明\n\n1. 使用 **Visual Studio 2026** 開啟 [Fx3uPlcMonitor.sln](file:///c:/Users/User/Desktop/antigavity%20_IDE/Fx3uPlcMonitor.sln)，將 `Fx3uPlcMonitor` 設為啟始專案後按 `F5` 執行（或於命令列執行 `dotnet run --project src\\Fx3uPlcMonitor\\Fx3uPlcMonitor.csproj`）。\n2. **連接真實 PLC FX3U**：\n   - 確認 USB-to-RS422（如 SC-09）或 RS-232 轉接線已接上 FX3U 程式埠。\n   - 在上方下拉選單選擇對應的 `COM` 埠（不要勾選「離線模擬」），點擊「**連線 PLC**」。\n   - 系統會自動以 `9600, 7, Even, 1` 連線並依設定週期輪詢讀取 `Y0~Y17` 與 `X0~X17`，32 顆燈號會即時顯示 ON（綠燈）/ OFF（熄滅）。\n   - 點擊任一 `Y` 按鈕，程式會依據畫面目前讀取到的 `Y` 狀態發送反向的強制指令（目前 OFF → 送出 ON；目前 ON → 送出 OFF），並立即重讀確認狀態。\n3. **無實機時驗證介面**：\n   - 可勾選「**離線模擬**」後點擊「**連線 PLC**」，點擊 Y 按鈕測試反相輸出，或點擊 X 燈號模擬輸入變化，並可在下方封包紀錄區勾選「顯示自動輪詢封包」觀察實際 TX/RX Hex 內容。\n"},{"name":"04_機丙第五題擴充設計與驗證紀錄.md","content":"# 機電整合丙級第五題（顏色辨別與姿勢調整）擴充設計與驗證紀錄\n\n## 1. 需求確認與點位對照總覽\n\n本階段依訪談確認結果，於現有 [Fx3uPlcMonitor.sln](file:///c:/Users/User/Desktop/antigavity%20_IDE/Fx3uPlcMonitor.sln) 新增「機電整合丙級第五題（顏色辨別與姿勢調整）」功能分頁，並維持沿用只讀寫 `X0~X17` / `Y0~Y17` 的序列埠通訊架構：\n\n- **主控方式**：PC WinForms 步進狀態機透過 `Force Y` 主控手動 / 自動 / 原點復歸。\n- **工件判別**：採用 `X10` / `X11` / `X12` 三點感測器組合判別顏色與正反姿勢，進而決定良品或分流與目標格位。\n- **雙重急停與面板互鎖**：\n  - 實體 `X17 (EMS)`（NC 常閉：正常 `ON`、觸發 `OFF`）與畫面「軟體急停」按鈕雙重互鎖。\n  - 同步監控與互鎖實體面板 `X13 (COS1)`、`X14 (COS2_L)`、`X15 (COS2_R)`、`X16 (ST/RST)`。\n\n---\n\n## 2. 新增與修改之程式檔案\n\n| 檔案 | 功能說明 |\n| --- | --- |\n| [Station5Config.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Station5/Station5Config.cs) | 定義 `Station5Io`（`X0~X17` / `Y0~Y17` 索引）、`Station5Config`（`Y0/Y3` 單雙線圈、`Y4` 姿勢翻轉缸、`COS1` 互鎖與 `(X10, X11, X12)` 8 種真值表組態）。 |\n| [WorkpieceClassifier.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Station5/WorkpieceClassifier.cs) | 依據 `X10/X11/X12` 三位元組合輸出 `WorkpieceInfo`（顏色、姿勢、分類與目標格位）。 |\n| [Station5StateMachine.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Station5/Station5StateMachine.cs) | 實作步進狀態機（Step 1~15 自動循環、Step 22 雙重急停安全切斷、Step 23~26 原點復歸、手動雙線圈互斥防呆與良品/分流計數）。 |\n| [Station5Control.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Controls/Station5Control.cs) | 新增第五題專用操作監視分頁：工件顏色、姿勢狀態、步進階段、良品/分流計數、面板燈號、極限感測、手動氣壓缸單動與離線測試快捷面板。 |\n| [MainForm.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/MainForm.cs) / [MainForm.Designer.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/MainForm.Designer.cs) | 加入 `TabControl` 整合「基本 I/O 監控」與「機丙第五題」分頁，並在頂部列配置全域「急停 (EMS)」按鈕及整合狀態機輪詢迴圈。 |\n| [Fx3uSimulatedClient.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Communication/Fx3uSimulatedClient.cs) | 擴充離線模擬器，依 `Y0~Y6` 輸出動態模擬氣壓缸極限（`a0/b0/b1/c0/c1`）與格位（`p0/p1/p2`），並提供模擬工件與 `EMS`/`COS1` 切換介面。 |\n| [Station5Tests.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/tests/Fx3uPlcMonitor.Tests/Station5Tests.cs) | 新增第五題單元測試，涵蓋 3-bit 真值表分類、雙重急停鎖定與復歸、實體 `COS1` 互鎖、雙線圈互斥與模擬完整循環計數。 |\n\n---\n\n## 3. 建置與單元測試驗證\n\n- `Debug` 組態建置時因本機既有 `Fx3uPlcMonitor.exe` 視窗仍在執行中，造成輸出複製鎖定（`MSB3027`）。\n- 改以 `Release` 組態執行完整方案建置與測試：\n\n```powershell\ndotnet test Fx3uPlcMonitor.sln -c Release --verbosity normal\n```\n\n- **建置結果**：`Release` 組態建置成功，**0 個警告、0 個錯誤**。\n- **測試結果**：總計 **50 項測試全數通過（50/50 Passed）**，涵蓋原階段一 38 項通訊協定測試及本階段新增 12 項第五題分類、急停互鎖、雙線圈互斥與完整模擬自動／原點循環測試。\n- 若需以 `Debug` 組態重新建置執行，請先關閉先前開啟的 `Fx3uPlcMonitor.exe` 視窗後再於 Visual Studio 2026 按 `F5` 或執行 `dotnet build`。\n"},{"name":"05_Swarm平行擴充與驗證紀錄.md","content":"# Swarm 平行擴充「機電整合丙級第五題（Q2 / E5）」實作與驗證紀錄\n\n## 1. Swarm 團隊分工與執行過程\n\n依據 [E5.txt](file:///c:/Users/User/Desktop/antigavity%20_IDE/%E9%9C%80%E6%B1%82/E5.txt)、[E5_IO_table.png](file:///c:/Users/User/Desktop/antigavity%20_IDE/%E9%9C%80%E6%B1%82/E5_IO_table.png) 與 [04.流程圖.png](file:///c:/Users/User/Desktop/antigavity%20_IDE/%E9%9C%80%E6%B1%82/04.%E6%B5%81%E7%A8%8B%E5%9C%96.png)，以 Swarm 四位成員平行協作完成擴充：\n\n1. **`@plc-mapping`（核心點位與狀態機）**\n   - 因初始模型額度上限（429）切換至 `Gemini 4 Hydrogen (Medium)` 後完成建立並於看板（#5）公佈公開介面：\n   - [MechatronicsQ2Map.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Station5/MechatronicsQ2Map.cs)：封裝 `X0_a0`~`X17_EMS (NC)` 與 `Y0_A`~`Y17_GL` 常數及中文描述對照。\n   - [Q2StateMachine.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Station5/Q2StateMachine.cs)：實作三種工件判別（圓形鋁料(輕) `s1=1,s2=0 -\u003e Slot0_P0`、方形塑料(中) `s1=1,s2=1 -\u003e Slot3_P2` / 換位 `Slot2_P1`、方形鋁料(重) `s1=0,s2=1 -\u003e Slot2_P1` / 換位 `Slot3_P2`）、手動 / 自動（單一／連續／指定換位） / 原點復歸（`YL` `0.5s` 閃爍），以及急停保持夾持不掉落、未解除前 `ST/RST` 無效、解除後須先原點復歸才可重啟之互鎖。\n   - [MockFx3uClient.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Communication/MockFx3uClient.cs)：實作 `IFx3uPlcClient`，支援投入三種測試工件、面板開關模擬與氣壓缸／格位極限動態回饋。\n\n2. **`@winform-ui`（WinForms 介面綁定與跨執行緒 `Invoke`）**\n   - 修改 [MainForm.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/MainForm.cs)、[MainForm.Designer.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/MainForm.Designer.cs) 與 [Station5Control.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Controls/Station5Control.cs)（#7）：\n   - 分頁一（`tabBasicIo`）保留 32 顆燈號與 16 顆強制輸出按鈕（附點位 ToolTip 與急停互鎖）。\n   - 分頁二（`tabStation5`）對接 `MechatronicsQ2Map`、`Q2StateMachine` 與 `MockFx3uClient`，顯示顏色/材質、姿勢/夾持狀態、步進階段、良品/分流及各格位計數，並提供手動/自動/原點復歸、雙重急停與投入三種工件測試區。\n   - 移除所有 `BeginInvoke`，全專案跨執行緒 UI 更新皆經 `!IsDisposed \u0026\u0026 !Disposing \u0026\u0026 IsHandleCreated \u0026\u0026 InvokeRequired` 檢查後呼叫 `Invoke(...)`。\n\n3. **`@qa-test`（單元測試）**\n   - 建立 [Q2StateMachineTests.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/tests/Fx3uPlcMonitor.Tests/Q2StateMachineTests.cs)（#6），覆蓋 `MechatronicsQ2Map`、三種工件分類與換位計數、`MockFx3uClient` 物理聯動，以及實體 `X17(NC)=OFF`／軟體急停中斷與原點復歸互鎖。\n\n4. **`@verifier`（看板交叉比對與建置測試）**\n   - 於看板發現並協同修正兩項問題：\n     1. 修正 `Q2StateMachineTests.cs` 7 處 `ReadY0ToX17()` 拼寫錯誤為 `ReadY0ToY17()`（#8 → #9）。\n     2. 發現 `MockFx3uClient.ReadX0ToX17()` 每次讀取皆推進物理步進，導致 `MainForm.PollOnceAsync` 與測試輔助函式在 `ForceY` 後額外多讀一次 X 會跳過 `p1` 格位 2；由 `@winform-ui` 與 `@qa-test` 同步修正（#10 → #11、#12）。\n\n---\n\n## 2. 最終建置與測試驗證結果\n\n執行指令：\n\n```powershell\ndotnet test Fx3uPlcMonitor.sln --verbosity minimal\n```\n\n- **建置結果**：Debug 組態建置成功（0 個警告、0 個錯誤）。\n- **測試結果**：總計 **70 項測試，通過 70 項，失敗 0 項，略過 0 項**（耗時 `44 ms`）。\n"},{"name":"06_動作流程視窗與動作Log紀錄.md","content":"# 動作流程視窗與動作 Log 擴充紀錄\n\n## 1. 新增功能說明\n\n1. **獨立動作流程視窗（[SequenceFlowForm.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Forms/SequenceFlowForm.cs)）**\n   - 可由 [MainForm.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/MainForm.cs) 頂部工具列「**動作流程 / Log**」按鈕或 [Station5Control.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Controls/Station5Control.cs)「**動作流程 / Log 視窗**」按鈕開啟（非強制回應視窗，可與主視窗並排顯示）。\n   - 透過 [Q2WorkflowCatalog.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Station5/Q2WorkflowCatalog.cs) 完整條列四種模式全部步驟：\n     1. **賦歸流程（原點復歸）**：`待復歸` → `Step 23`（夾爪開 D- / 上升 / 黃燈閃爍） → `Step 24`（水平縮回 B-） → `Step 25`（整列盤退回 p0） → `Step 26`（原點確認） → `Step 01`（原點待機）\n     2. **單一循環**：`Step 01` ~ `Step 15`（含頂料判別、手臂夾取、依料件移動至格位、放料與回歸原點計數）\n     3. **連續循環**：`Step 01` ~ `Step 15` + `Step 15+`（連續/換位待機等待下一工件）\n     4. **指定功能（換位）**：`Step 01` ~ `Step 15+`（`Step 09` 明確標示換位規則：方形塑料 → 格位 2 `p1`、方形鋁料 → 格位 3 `p2`）\n\n2. **目前所在步驟即時標示**\n   - 視窗頂部狀態列即時顯示「目前模式徽章」、「目前所在步驟（`Step` 編號與動作名稱）」與「工件／姿勢／計數摘要」。\n   - 步驟清單內即時將目前步驟高亮顯示為 `▶ 目前步驟`（已完成標示 `✓ 已完成`，待執行標示 `○ 待執行`，急停中斷標示 `⚠ 急停中斷`），並支援自動切換與捲動至目前執行模式分頁。\n\n3. **獨立動作 Log**\n   - 與底層 Hex 通訊封包紀錄分離，專門記錄時間戳記之操作請求、步驟切換（`[步驟切換]`）、氣壓缸／馬達／燈號輸出動作（`[輸出動作]`）、計數完成（`[計數統計]`）與急停／互鎖事件。\n   - `MainForm` 會保留最近 1000 筆動作 Log 緩衝，即使執行中途才開啟流程視窗亦可完整檢視既有動作紀錄，並提供清除與自動捲動功能。\n\n---\n\n## 2. 建置與測試驗證\n\n執行 `dotnet build Fx3uPlcMonitor.sln --no-incremental` 與 `dotnet test Fx3uPlcMonitor.sln --no-build --verbosity normal`：\n- **建置結果**：`0 個警告、0 個錯誤`\n- **測試結果**：總計 **71 項測試全數通過（71/71 Passed）**（含新增 `Q2WorkflowCatalog_AllFourModes_CoverAllRunningPhasesAndOrder` 驗證四模式步驟完整性與階段對應）。\n"},{"name":"07_3D數位孿生與Integrity稽核紀錄.md","content":"# 3D 數位孿生（虛實同動）擴充與 Integrity Mode 稽核紀錄\n\n## 1. 架構與實作項目\n\n1. **本地 HTTP + WebSocket 伺服器（[TwinWebSocketServer.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Twin/TwinWebSocketServer.cs)、[TwinProtocolModels.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Twin/TwinProtocolModels.cs)）**\n   - 以 `TcpListener` 監聽 `IPAddress.Loopback`（預設 `18300`，衝突時自動退回可用埠，免系統管理員權限）。\n   - 提供 `wwwroot` 靜態檔案服務與 `/ws` RFC 6455 WebSocket 升級（`WebSocket.CreateFromStream`），支援 WebView2 與外部瀏覽器同時連線。\n   - 以 `50 ms` 輪詢週期搭配即時事件推播 `TwinPlcStateSnapshot`（含 `X0~X17`、`Y0~Y17`、步進階段、工件顏色/材質/姿勢、計數與急停狀態），並接收前端 `forceY`/`toggleY` 指令交由 C# 端執行急停互鎖檢查後回傳 `TwinCommandAck`。\n\n2. **Three.js 3D 機構場景（[index.html](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/wwwroot/index.html)、[twin.js](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/wwwroot/twin.js)、[twin.css](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/wwwroot/twin.css)）**\n   - 使用本地預置之 [three.module.min.js](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/wwwroot/vendor/three/three.module.min.js) 與 [OrbitControls.js](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/wwwroot/vendor/three/OrbitControls.js)（透過 `importmap` 離線載入，零外部 CDN 依賴）。\n   - 完整建立輸送帶與 11 滾輪整列排料軌道（`p0/p1/p2`、`R1/R2`）、感測站（`s0/s1/s2` 與頂料缸 `A`）、X-Z 機械手臂（`B/C/D` 與 `Y4` 姿勢翻轉氣壓缸）、`Y7` 黑色分流推桿、三色警示燈塔（`RL/YL/GL`）與紅黑/材質工件模型。\n   - **無假計時器自演**：全檔零 `setInterval`/`setTimeout`，所有機構位置嚴格綁定 WebSocket `plcState` 幀目標進行平滑插值。\n\n3. **WinForms WebView2 第四分頁與共用流程控制（[MainForm.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/MainForm.cs)、[TwinWebViewControl.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Controls/TwinWebViewControl.cs)、[SequenceFlowControl.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/src/Fx3uPlcMonitor/Controls/SequenceFlowControl.cs)）**\n   - `tabMain` 四分頁依序為：`基本 I/O 監控`、`機丙第五題`、`動作流程與動作 Log`、`3D 數位孿生（虛實同動）`（WebView2 + 外部瀏覽器開啟按鈕 + 即時 WS 雙向封包紀錄）。\n   - 跨執行緒 UI 更新統一採用 `Invoke(...)`，零 `BeginInvoke`。\n\n---\n\n## 2. Development Integrity Mode 稽核結果\n\n- **編譯與單元測試（`dotnet test`）**：75 項測試全數通過（75/75 Passed，含 [TwinWebSocketServerTests.cs](file:///c:/Users/User/Desktop/antigavity%20_IDE/tests/Fx3uPlcMonitor.Tests/TwinWebSocketServerTests.cs) 端對端 HTTP/WebSocket 延遲與互鎖測試）。\n- **無頭瀏覽器 3D 渲染實測（`msedge.exe --headless=new` + WebGL + CDP）**：\n  - `console error = 0`、`page error = 0`、`sceneReady = true`、`wsConnected = true`、`Canvas 1414x760`。\n- **WebSocket 雙向封包實測紀錄樣本**：\n  - `ping` -\u003e `pong` 延遲 `6 ms`\n  - 手動 `forceY Y0(0) -\u003e ON` -\u003e `commandAck accepted=True`\n  - 軟體急停觸發後點擊 `Y3`：`forceY Y3(3) -\u003e ON` -\u003e `commandAck accepted=False msg=\"急停狀態中，所有手動輸出已鎖定。\"`\n"}]</script>
+  <script type="application/json" id="chronicle-data">{"gitCommits":[{"tag":"v1.0-plc-monitor","message":"feat: Mitsubishi FX3U WinForms monitor with serial protocol class","hash":"a56677a","files":[{"stat":"+45","path":".gitignore"},{"stat":"+56","path":"Fx3uPlcMonitor.sln"},{"stat":"+183","path":"src/Fx3uPlcMonitor/Communication/Fx3uProtocol.cs"},{"stat":"+261","path":"src/Fx3uPlcMonitor/Communication/Fx3uSerialClient.cs"},{"stat":"+159","path":"src/Fx3uPlcMonitor/Communication/Fx3uSimulatedClient.cs"},{"stat":"+98","path":"src/Fx3uPlcMonitor/Controls/LedIndicator.cs"},{"stat":"+760","path":"src/Fx3uPlcMonitor/MainForm.cs \u0026 Designer.cs"},{"stat":"+127","path":"tests/Fx3uPlcMonitor.Tests/Fx3uProtocolTests.cs"},{"stat":"+215","path":"MD/01~03_*.md"}],"date":"2026-12-10 10:38","summary":"階段一：建立 .gitignore、Fx3uPlcMonitor.sln、FX3U 序列埠通訊類別、WinForms 32 燈號/16 按鈕介面、38 項協定測試與 MD/01~03 文件。"},{"tag":"v2.0-mechatronics-q2","message":"feat: add mechatronics Q2 color \u0026 posture control panel","hash":"d900589","files":[{"stat":"+153","path":"src/Fx3uPlcMonitor/Station5/MechatronicsQ2Map.cs"},{"stat":"+1017","path":"src/Fx3uPlcMonitor/Station5/Q2StateMachine.cs"},{"stat":"+906","path":"src/Fx3uPlcMonitor/Station5/Station5Config.cs / StateMachine.cs / WorkpieceClassifier.cs"},{"stat":"+377","path":"src/Fx3uPlcMonitor/Communication/MockFx3uClient.cs"},{"stat":"+776","path":"src/Fx3uPlcMonitor/Controls/Station5Control.cs"},{"stat":"+787","path":"tests/Fx3uPlcMonitor.Tests/Q2StateMachineTests.cs \u0026 Station5Tests.cs"},{"stat":"+78","path":"MD/04_*.md \u0026 MD/05_*.md"}],"date":"2026-12-10 13:01","summary":"階段二：機電整合丙級第五題（Q2/E5）完整點位對照、三種工件判別狀態機、雙重急停保持夾持互鎖、MockFx3uClient、TabControl 分頁與 70 項測試。"},{"tag":"","message":"feat: add workflow window, action log, and 3D digital twin with WebSocket and WebView2","hash":"3339fb1","files":[{"stat":"+110","path":"src/Fx3uPlcMonitor/Station5/Q2WorkflowCatalog.cs"},{"stat":"+505","path":"src/Fx3uPlcMonitor/Forms/SequenceFlowForm.cs \u0026 Controls/SequenceFlowControl.cs"},{"stat":"+1212","path":"src/Fx3uPlcMonitor/Twin/TwinProtocolModels.cs \u0026 TwinWebSocketServer.cs"},{"stat":"+532","path":"src/Fx3uPlcMonitor/Controls/TwinWebViewControl.cs"},{"stat":"+2232","path":"src/Fx3uPlcMonitor/wwwroot/index.html, twin.js, twin.css"},{"stat":"+1529","path":"src/Fx3uPlcMonitor/wwwroot/vendor/three/*"},{"stat":"+312","path":"tests/Fx3uPlcMonitor.Tests/TwinWebSocketServerTests.cs"},{"stat":"+56","path":"MD/06_*.md \u0026 MD/07_*.md"}],"date":"2026-12-10 16:16","summary":"階段三與四：動作流程視窗與動作 Log、本地 TwinWebSocketServer、Three.js 3D 機構場景、WebView2 第四分頁、75 項測試與無頭瀏覽器稽核。"}],"boardMessages":[{"phase":"Swarm Q2","agent":"coordinator","time":"11:47:08","text":"派發 @verifier 任務：負責品質把關與最終驗證、交叉比對常數、UI Invoke 與執行 build/test。","seq":1},{"phase":"Swarm Q2","agent":"coordinator","time":"11:47:22","text":"派發 @plc-mapping 任務：建立 MechatronicsQ2Map.cs、Q2StateMachine.cs 與 MockFx3uClient.cs。","seq":2},{"phase":"Swarm Q2","agent":"coordinator","time":"11:47:22","text":"派發 @winform-ui 任務：對接 MainForm 與 Station5Control，所有跨執行緒更新一律改用 Invoke。","seq":3},{"phase":"Swarm Q2","agent":"coordinator","time":"11:47:22","text":"派發 @qa-test 任務：建立 Q2StateMachineTests.cs 涵蓋三工件判別、MockFx3uClient 與急停原點復歸互鎖。","seq":4},{"phase":"Swarm Q2","agent":"plc-mapping","time":"12:22:10","text":"[done] 完成 MechatronicsQ2Map.cs、Q2StateMachine.cs 與 MockFx3uClient.cs 並發佈完整公開 API 與點位常數摘要。","seq":5},{"phase":"Swarm Q2","agent":"qa-test","time":"12:24:03","text":"[done] 完成 Q2StateMachineTests.cs（7 個測試方法涵蓋三種工件、SpecialSwap 換位與雙重急停保持夾持互鎖）。","seq":6},{"phase":"Swarm Q2","agent":"winform-ui","time":"12:24:46","text":"[done] 完成 MainForm 與 Station5Control 對接，移除所有 BeginInvoke 並統一使用 InvokeOnUiThread / Invoke。","seq":7},{"phase":"Swarm Q2","agent":"verifier","time":"12:25:26","text":"指正 @qa-test：Q2StateMachineTests.cs 有 7 處誤拼 ReadY0ToX17()，應改為 ReadY0ToY17()。","seq":8},{"phase":"Swarm Q2","agent":"qa-test","time":"12:25:40","text":"已修正全部 7 處 ReadY0ToY17() 拼寫錯誤。","seq":9},{"phase":"Swarm Q2","agent":"verifier","time":"12:26:37","text":"抓出深層 Bug：70 項測試有 2 項超時於 Step9_TrayAdvance，因 MockFx3uClient.ReadX0ToX17() 每次呼叫會推進物理步進，@qa-test 與 @winform-ui 在寫入/步進外多讀了一次 X 導致跳過 p1 格位 2。","seq":10},{"phase":"Swarm Q2","agent":"winform-ui","time":"12:26:55","text":"已移除 MainForm.PollOnceAsync 寫入後多餘的 ReadX0ToX17()。","seq":11},{"phase":"Swarm Q2","agent":"qa-test","time":"12:26:55","text":"已修正 Q2StateMachineTests.RunSimulationUntil 移除額外 ReadX0ToX17()。","seq":12},{"phase":"Swarm Q2","agent":"verifier","time":"12:27:30","text":"[done] 交叉比對與實測通過：dotnet build 0 警告 0 錯誤，dotnet test 70/70 全數通過。","seq":13},{"phase":"Teamwork 3D","agent":"coordinator","time":"14:05:30","text":"派發 @twin-ws-server 任務：建立 TwinProtocolModels.cs、TwinWebSocketServer.cs 與 TwinWebSocketServerTests.cs。","seq":14},{"phase":"Teamwork 3D","agent":"coordinator","time":"14:05:31","text":"派發 @twin-3d-scene 任務：使用本地 Three.js 建立第五題 3D 場景與 HUD，嚴禁 setInterval/setTimeout 假動畫。","seq":15},{"phase":"Teamwork 3D","agent":"coordinator","time":"14:05:31","text":"派發 @twin-winform-ui 任務：建立 SequenceFlowControl、TwinWebViewControl（第四分頁）與 MainForm 50ms 推播/急停互鎖對接。","seq":16},{"phase":"Teamwork 3D","agent":"coordinator","time":"14:05:31","text":"派發 @auditor 任務：執行 Development Integrity Mode 靜態稽核、dotnet test、WebSocket 雙向封包與無頭瀏覽器 3D 渲染驗證。","seq":17},{"phase":"Teamwork 3D","agent":"twin-ws-server","time":"14:31:46","text":"[done] 切換至 Gemini 4 Hydrogen (Medium) 後完成 TwinWebSocketServer（Loopback 18300 HTTP + /ws）與測試，發佈 JSON 規格。","seq":18},{"phase":"Teamwork 3D","agent":"twin-winform-ui","time":"14:34:23","text":"[done] 完成四分頁整合（WebView2 為第四分頁）、50ms 輪詢推播、急停互鎖處理與零 BeginInvoke 稽核。","seq":19},{"phase":"Teamwork 3D","agent":"twin-3d-scene","time":"14:35:18","text":"[done] 完成 Three.js 3D 場景與雙向 HUD（node --check 通過，零 setTimeout/setInterval，嚴格綁定 plcState）。","seq":20},{"phase":"Teamwork 3D","agent":"auditor","time":"15:12:54","text":"回報 2 項編譯錯誤：TwinWebSocketServer.cs CS0029 (ValueWebSocketReceiveResult) 與 SequenceFlowControl.cs WFO1000。","seq":21},{"phase":"Teamwork 3D","agent":"twin-winform-ui","time":"15:13:18","text":"已於 SequenceFlowControl.ShowOpenWindowButton 補上 DesignerSerializationVisibility(Hidden)。","seq":22},{"phase":"Teamwork 3D","agent":"twin-ws-server","time":"15:13:37","text":"已修正 TwinWebSocketServer.cs 與 TwinWebSocketServerTests.cs 為 ValueWebSocketReceiveResult。","seq":23},{"phase":"Teamwork 3D","agent":"auditor","time":"15:14:08","text":"Build 0 錯誤通過，測試 74/75 通過：HttpClient.GetAsync(\u0027/../...\u0027) 會先被 RFC 3986 正規化為 404，建議改用 /%2e%2e/ 或 TcpClient。","seq":24},{"phase":"Teamwork 3D","agent":"twin-ws-server","time":"15:14:37","text":"已改為 /%2e%2e/Fx3uPlcMonitor.deps.json 請重測。","seq":25},{"phase":"Teamwork 3D","agent":"auditor","time":"15:15:09","text":"說明 .NET Uri 建構子仍會還原 /%2e%2e/，請改用 TcpClient 直接送出原始 HTTP GET /../ 請求。","seq":26},{"phase":"Teamwork 3D","agent":"twin-ws-server","time":"15:15:18","text":"已改用 TcpClient 送出原始 GET /../Fx3uPlcMonitor.deps.json HTTP/1.1 驗證 403 Forbidden。","seq":27},{"phase":"Teamwork 3D","agent":"auditor","time":"15:17:16","text":"[done] Integrity Mode 全部通過：dotnet test 75/75；Headless Edge WebGL 0 console/page error；實測雙向 ping/pong、forceY(Y0)-\u003eaccepted=True 與急停鎖定 forceY(Y3)-\u003eaccepted=False。","seq":28}],"timeline":[{"time":"2026-12-10 09:02 ~ 10:38","cotPoints":["讀取 Step1.機丙機台監控_FX3U.txt 後，以 PowerShell 腳本逐行驗算全部 34 條命令與回傳封包的 Checksum，確認 34 條指令 100% 符合三菱 FX 程式埠協定。","發現兩處需求文件筆誤並記錄於 MD/01_需求分析與協定勘誤.md：第 18/28 行範例回傳 02 35 35 38 34 03 43 33 的 Checksum 實算應為 D9（非 C3）；第 30~33 行說明文字誤植為 Y 與 X7（0x5 = 0101 應為 X4 與 X6 ON）。","將通訊層獨立封裝為 Fx3uProtocol（純編解碼/Checksum）與 Fx3uSerialClient（9600, 7, Even, 1，lock (_syncRoot) 互斥同步），並於 lock 外觸發 FrameTransmitted / FrameReceived 事件避免 UI 死鎖。","補齊 xUnit 測試檔遺漏的 using Xunit; 後重新測試，38/38 全數通過；因 git.exe 不在系統預設 PATH，改以絕對路徑 C:\\Program Files\\Git\\cmd\\git.exe 初始化與推送 v1.0-plc-monitor。"],"userPrompt":"1) 請參考檔案（需求/Step1.機丙機台監控_FX3U.txt）。過程和產生md檔存在md資料夾。\\n2) 請建立標準 Visual Studio C# .gitignore（排除 bin/、obj/、.vs/、*.user），初始化 Git，提交階段一版本（commit message: \"feat: Mitsubishi FX3U WinForms monitor with serial protocol class\"），打標籤 v1.0-plc-monitor，並推送至 GitHub 倉庫 https://github.com/skyfishtw-ai/FX3U_PLC。","badgeClass":"b-p1","phase":"p1","commands":["dotnet new sln --name Fx3uPlcMonitor --format sln --force","dotnet sln Fx3uPlcMonitor.sln add src\\Fx3uPlcMonitor\\Fx3uPlcMonitor.csproj tests\\Fx3uPlcMonitor.Tests\\Fx3uPlcMonitor.Tests.csproj","dotnet test Fx3uPlcMonitor.sln --verbosity normal","\u0026 \"C:\\Program Files\\Git\\cmd\\git.exe\" init -b main \u0026\u0026 git add . \u0026\u0026 git commit -m \"feat: Mitsubishi FX3U WinForms monitor with serial protocol class\" \u0026\u0026 git tag -a v1.0-plc-monitor -m \"...\" \u0026\u0026 git push -u origin main \u0026\u0026 git push origin v1.0-plc-monitor"],"files":[{"path":".gitignore","note":"排除 bin/obj/.vs/*.user"},{"path":"Fx3uPlcMonitor.sln","note":"VS 2026 方案檔"},{"path":"src/Fx3uPlcMonitor/Communication/Fx3uProtocol.cs","note":"FX3U 協定編解碼"},{"path":"src/Fx3uPlcMonitor/Communication/Fx3uSerialClient.cs","note":"9600,7,E,1 序列埠"},{"path":"src/Fx3uPlcMonitor/Communication/Fx3uSimulatedClient.cs","note":"離線模擬類別"},{"path":"src/Fx3uPlcMonitor/Controls/LedIndicator.cs","note":"GDI+ 圓形綠燈"},{"path":"src/Fx3uPlcMonitor/MainForm.cs","note":"32 燈號 + 16 強制鈕"},{"path":"tests/Fx3uPlcMonitor.Tests/Fx3uProtocolTests.cs","note":"38 項協定測試"},{"path":"MD/01~03_*.md","note":"需求勘誤與架構驗證文件"}],"title":"解析 FX3U 需求檔、協定 Checksum 勘誤、建立 WinForms 監控與 v1.0 上版","phaseLabel":"Phase 1 · Vibe Coding → 實體 PLC 監控"},{"time":"2026-12-10 11:09 ~ 13:01","cotPoints":["比對 需求/E5_IO_table.png、02~04.png 與 需求/E5.txt 後，透過 3 輪 ask_question 訪談確認：以 E5_IO_table.png 為基礎、由 PC 端狀態機透過 Force Y 主控、只讀寫 X/Y 推算狀態、採用實體 X17(NC) + 軟體急停雙重互鎖，並同步互鎖實體 COS1/COS2/ST。","遇到 Debug 建置 MSB3027 鎖定問題：因本機既有 Fx3uPlcMonitor.exe (PID 63500) 仍在執行，改以 Release 組態驗證 50/50 通過並修正 MainForm.Designer.cs 的 CS8669 警告。","啟動 /swarm 時發現主程式環境無 git PATH 導致 workspace:\u0027share\u0027 失敗，改以嚴格檔案隔離 + workspace:\u0027inherit\u0027 派發四位成員；@plc-mapping 遭遇 429 額度上限後切換至 Gemini 4 Hydrogen (Medium) 順利完成。","@verifier 在看板抓出 2 項關鍵問題並協同修正：Q2StateMachineTests.cs 7 處 ReadY0ToX17() 錯字，以及 MockFx3uClient.ReadX0ToX17() 每次讀取推進物理步進導致 ForceY 後多讀 X 跳過格位 2 (p1) 的微妙 Bug，修正後 70/70 測試全數通過並推送 v2.0-mechatronics-q2。"],"userPrompt":"1) /plan /grill-me 我要在現有的 Fx3uMonitor WinForms 專案中新增「機電整合丙級第五題（顏色辨別與姿勢調整）」功能分頁，顯示工件顏色、姿勢狀態、步進階段、良品/分流計數，並提供手動/自動/原點復歸與急停互鎖。請先逐題訪談我確認 X0~X17 與 Y0~Y17 的實際感測器與氣壓缸點位對照，再產出擴充計畫。\\n2) 開始修改程式與建立測試\\n3) /swarm 依據核准計畫，在 Fx3uMonitor 專案平行擴充「機電整合丙級第五題」（@plc-mapping, @winform-ui, @qa-test, @verifier）\\n4) /goal 執行並修復全部測試直到 100% 通過後 commit，打標籤 v2.0-mechatronics-q2 並 push。","badgeClass":"b-p2","phase":"p2","commands":["dotnet test Fx3uPlcMonitor.sln -c Release --verbosity normal","dotnet build Fx3uPlcMonitor.sln --no-incremental","dotnet test Fx3uPlcMonitor.sln --no-build --verbosity normal","\u0026 \"C:\\Program Files\\Git\\cmd\\git.exe\" add . \u0026\u0026 git commit -m \"feat: add mechatronics Q2 color \u0026 posture control panel\" \u0026\u0026 git tag -a v2.0-mechatronics-q2 -m \"...\" \u0026\u0026 git push origin main \u0026\u0026 git push origin v2.0-mechatronics-q2"],"files":[{"path":"src/Fx3uPlcMonitor/Station5/MechatronicsQ2Map.cs","note":"X0~X17/Y0~Y17 常數與中文對照"},{"path":"src/Fx3uPlcMonitor/Station5/Q2StateMachine.cs","note":"三工件判別、急停保持夾持與復歸互鎖"},{"path":"src/Fx3uPlcMonitor/Communication/MockFx3uClient.cs","note":"三工件模擬與機構極限聯動"},{"path":"src/Fx3uPlcMonitor/Controls/Station5Control.cs","note":"第二分頁監控操作面板"},{"path":"tests/Fx3uPlcMonitor.Tests/Q2StateMachineTests.cs","note":"三工件與急停復歸測試"},{"path":"MD/04_*.md \u0026 MD/05_*.md","note":"擴充與 Swarm 驗證紀錄"}],"title":"三輪點位訪談、Swarm 四人協作、雙重急停互鎖與 v2.0 上版","phaseLabel":"Phase 2 · /plan /grill-me 訪談 \u0026 /swarm 平行擴充機丙五"},{"time":"2026-12-10 13:45 ~ 13:55","cotPoints":["建立 Q2WorkflowCatalog.cs 統一管理 4 種模式（OriginReturn、SingleCycle、ContinuousCycle、SpecialSwap）全部步驟的 StepCode、動作名稱、輸出/燈號狀態與轉移條件，確保流程清單與 Q2StateMachine 狀態列舉完全對齊。","建立獨立非強制回應視窗 SequenceFlowForm.cs（主視窗工具列與第五題分頁皆可一鍵開啟），執行時即時將目前所在步驟高亮標示為 ▶ 目前步驟，並自動切換追蹤目前模式分頁。","新增獨立「動作 Log」（與底層 TX/RX Hex 通訊紀錄分離），由 MainForm 保留最近 1000 筆緩衝紀錄，包含 [步驟切換]、[輸出動作]、[計數統計] 與 [急停觸發]，補上單元測試後達 71/71 通過。"],"userPrompt":"動作流程需要多一個視窗。包含: 賦歸，單一，連續，指定。條列出全部步驟。\\n程式執行時，須明確指出在哪個步驟。\\n新增一個動作log","badgeClass":"b-p3","phase":"p3","commands":["dotnet build Fx3uPlcMonitor.sln --no-incremental","dotnet test Fx3uPlcMonitor.sln --no-build --verbosity normal"],"files":[{"path":"src/Fx3uPlcMonitor/Station5/Q2WorkflowCatalog.cs","note":"四模式全部步驟定義"},{"path":"src/Fx3uPlcMonitor/Forms/SequenceFlowForm.cs","note":"獨立流程視窗與動作 Log"},{"path":"src/Fx3uPlcMonitor/MainForm.cs","note":"動作 Log 緩衝與步驟同步"},{"path":"MD/06_動作流程視窗與動作Log紀錄.md","note":"擴充紀錄文件"}],"title":"條列賦歸/單一/連續/指定全部步驟、即時高亮目前步驟與動作 Log","phaseLabel":"Phase 3 · 動作流程視窗 \u0026 獨立動作 Log"},{"time":"2026-12-10 14:03 ~ 16:16","cotPoints":["預先透過 npm 下載 three@0.170.0 至本機 wwwroot/vendor/three/ 並透過 \u003cscript type=\u0027importmap\u0027\u003e 離線載入，確保 WebView2 與無頭瀏覽器零 CDN 依賴；還原 Microsoft.Web.WebView2 1.0.3124.44。","採用 TcpListener(IPAddress.Loopback, 18300) 實作免管理員權限的 HTTP 靜態服務 + RFC 6455 /ws 升級（WebSocket.CreateFromStream），支援多客戶端與 50ms 輪詢即時推播。","把 SequenceFlowForm 抽成可重用 SequenceFlowControl 放入第三分頁，使 WebView2 (TwinWebViewControl) 成為 tabMain 真正的第四分頁，並保留獨立彈窗與「在外部瀏覽器開啟」按鈕。","Auditor 在 Integrity Mode 中抓出並追蹤修正 3 項實戰問題：CS0029 (ValueWebSocketReceiveResult)、WFO1000 (DesignerSerializationVisibility)、HttpClient RFC 3986 正規化導致路徑穿越測試回 404（改以原始 TcpClient 送出 GET /../）。最終 75/75 測試通過、Headless Edge WebGL 0 console/page error、實測雙向 forceY/commandAck 與急停互鎖拒絕，並推送 commit 3339fb1 至 GitHub。"],"userPrompt":"/teamwork / /swarm 將現有的 C# WinForms 三菱 FX3U 監控與機電整合丙級第五題專案，擴充支援「3D 數位孿生（虛實同動）」：TwinWebSocketServer (\u003c=100ms)、Three.js 3D 機構場景（輸送帶、感測站、姿勢翻轉缸、黑色分流推桿、警示燈與工件）、WebView2 第四分頁（支援外部瀏覽器）、嚴禁假計時器自演動畫、Development Integrity Mode 由 Auditor 驗證真實 dotnet test、WebSocket 雙向封包紀錄與無頭瀏覽器 3D 渲染零錯誤；最後推送至 GitHub。","badgeClass":"b-p4","phase":"p4","commands":["npm --prefix scratch\\three_pkg install three@0.170.0 --no-audit --no-fund","dotnet restore Fx3uPlcMonitor.sln","dotnet build Fx3uPlcMonitor.sln --no-incremental","dotnet test Fx3uPlcMonitor.sln --no-build --verbosity normal","msedge.exe --headless=new (CDP WebGL 3D 渲染與雙向 WebSocket forceY/commandAck 實測)","\u0026 \"C:\\Program Files\\Git\\cmd\\git.exe\" add . \u0026\u0026 git commit -m \"feat: add workflow window, action log, and 3D digital twin with WebSocket and WebView2\" \u0026\u0026 git push origin main"],"files":[{"path":"src/Fx3uPlcMonitor/Twin/TwinProtocolModels.cs","note":"plcState/forceY/commandAck DTO"},{"path":"src/Fx3uPlcMonitor/Twin/TwinWebSocketServer.cs","note":"Loopback HTTP + WS 伺服器"},{"path":"src/Fx3uPlcMonitor/wwwroot/index.html, twin.js, twin.css","note":"Three.js 3D 機構與 HUD"},{"path":"src/Fx3uPlcMonitor/wwwroot/vendor/three/*","note":"離線 Three.js 與 OrbitControls"},{"path":"src/Fx3uPlcMonitor/Controls/TwinWebViewControl.cs","note":"WebView2 第四分頁與 WS Log"},{"path":"src/Fx3uPlcMonitor/Controls/SequenceFlowControl.cs","note":"第三分頁共用流程控制項"},{"path":"tests/Fx3uPlcMonitor.Tests/TwinWebSocketServerTests.cs","note":"HTTP/WS 端對端測試"},{"path":"MD/07_3D數位孿生與Integrity稽核紀錄.md","note":"3D 與稽核報告"}],"title":"TwinWebSocketServer + Three.js 3D 場景 + WebView2 第四分頁 + Auditor 實證稽核","phaseLabel":"Phase 4 · /teamwork Integrity Mode → 3D 數位孿生（虛實同動）"}],"commandGroups":[{"items":[{"cmd":"dotnet --info; dotnet --list-runtimes","result":"確認 .NET 10.0.403 + VS 18","purpose":"檢查 .NET SDK、WindowsDesktop Runtime 與 VS 2026"},{"cmd":"Get-Content \u0027需求\\Step1.機丙機台監控_FX3U.txt\u0027 | ...","result":"34 條指令全數吻合，揪出範例 C3(實為D9) 筆誤","purpose":"逐行驗算 Step1.機丙機台監控_FX3U.txt 全部指令 Checksum"},{"cmd":"node --version; npm --version","result":"Node v24.18.0、WebView2 158、msedge.exe 皆就緒","purpose":"檢查 Node / npm / WebView2 / Edge / Chrome"}],"category":"A. 環境探勘與 FX3U 協定 Checksum 驗算"},{"items":[{"cmd":"dotnet new sln --name Fx3uPlcMonitor --format sln --force; dotnet sln Fx3uPlcMonitor.sln add src\\Fx3uPlcMonitor\\Fx3uPlcMonitor.csproj tests\\Fx3uPlcMonitor.Tests\\Fx3uPlcMonitor.Tests.csproj","result":"建立 Fx3uPlcMonitor.sln","purpose":"建立 Visual Studio .sln 並加入主專案與測試專案"},{"cmd":"dotnet restore Fx3uPlcMonitor.sln","result":"3.31 秒完成還原","purpose":"還原 Microsoft.Web.WebView2 與 System.IO.Ports"},{"cmd":"npm --prefix scratch\\three_pkg install three@0.170.0 --no-audit --no-fund","result":"複製 three.module.min.js 與 OrbitControls.js","purpose":"透過 npm 取得 Three.js 0.170.0 供離線 importmap 使用"}],"category":"B. 方案建立、套件還原與 Three.js 本地資源"},{"items":[{"cmd":"dotnet test Fx3uPlcMonitor.sln --verbosity normal","result":"0 警告 0 錯誤，38/38 通過","purpose":"Phase 1 協定測試 (38/38)"},{"cmd":"dotnet test Fx3uPlcMonitor.sln -c Release --verbosity normal","result":"0 警告 0 錯誤，50/50 通過","purpose":"Phase 2 Release 驗證（避開執行中 PID 63500 鎖定）"},{"cmd":"dotnet build Fx3uPlcMonitor.sln --no-incremental; dotnet test Fx3uPlcMonitor.sln --no-build --verbosity normal","result":"70/70 → 71/71 通過","purpose":"Phase 2 Swarm \u0026 Phase 3 流程視窗驗證"},{"cmd":"dotnet test Fx3uPlcMonitor.sln --verbosity minimal","result":"75/75 通過（含 WS 延遲與互鎖端對端測試）","purpose":"Phase 4 3D 數位孿生 + Integrity Mode 全套測試"}],"category":"C. 建置與單元 / 端對端測試驗證"},{"items":[{"cmd":"\u0026 \"C:\\Program Files\\Git\\cmd\\git.exe\" commit -m \"feat: Mitsubishi FX3U WinForms monitor with serial protocol class\" \u0026\u0026 git tag -a v1.0-plc-monitor -m \"...\" \u0026\u0026 git push -u origin main \u0026\u0026 git push origin v1.0-plc-monitor","result":"Commit a56677a (21 files)","purpose":"Phase 1 初始化與推送 v1.0-plc-monitor"},{"cmd":"\u0026 \"C:\\Program Files\\Git\\cmd\\git.exe\" commit -m \"feat: add mechatronics Q2 color \u0026 posture control panel\" \u0026\u0026 git tag -a v2.0-mechatronics-q2 -m \"...\" \u0026\u0026 git push origin main \u0026\u0026 git push origin v2.0-mechatronics-q2","result":"Commit d900589 (15 files)","purpose":"Phase 2 提交並推送 v2.0-mechatronics-q2"},{"cmd":"\u0026 \"C:\\Program Files\\Git\\cmd\\git.exe\" commit -m \"feat: add workflow window, action log, and 3D digital twin with WebSocket and WebView2\" \u0026\u0026 git push origin main","result":"Commit 3339fb1 (28 files) -\u003e origin/main","purpose":"Phase 3 + 4 提交並推送最新完整版"}],"category":"D. Git 版控、標籤與 GitHub 推送"}]}</script>
+  <script>
+    const mdDocs = JSON.parse(document.getElementById('md-data').textContent);
+    const chronicle = JSON.parse(document.getElementById('chronicle-data').textContent);
+
+    function esc(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function renderTimeline(phaseFilter = 'all', query = '') {
+      const box = document.getElementById('timeline-container');
+      const q = query.trim().toLowerCase();
+      const items = chronicle.timeline.filter(item => {
+        if (phaseFilter !== 'all' && item.phase !== phaseFilter) return false;
+        if (!q) return true;
+        return JSON.stringify(item).toLowerCase().includes(q);
+      });
+
+      box.innerHTML = items.map(item => `
+        <article class="timeline-card">
+          <div class="timeline-head">
+            <div>
+              <span class="badge ${item.badgeClass}">${esc(item.phaseLabel)}</span>
+              <strong style="margin-left:8px; font-size:15.5px;">${esc(item.title)}</strong>
+            </div>
+            <span class="time-tag">${esc(item.time)}</span>
+          </div>
+          <div class="prompt-box"><strong>使用者指令 / 提問：</strong>\n${esc(item.userPrompt)}</div>
+          <div class="cot-box">
+            <h4>CoT 思考脈絡與關鍵決策 / 問題排除</h4>
+            <ul>${item.cotPoints.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+          </div>
+          ${item.commands.length ? `
+          <div class="cmd-box">
+            <h4>執行指令</h4>
+            ${item.commands.map(c => `
+              <div class="cmd-pre"><button class="copy-btn" data-copy="${esc(c)}">複製</button>${esc(c)}</div>
+            `).join('')}
+          </div>` : ''}
+          ${item.files.length ? `
+          <div class="files-box">
+            <h4>產出 / 修改檔案 (${item.files.length})</h4>
+            <div class="file-list">
+              ${item.files.map(f => `<div class="file-item"><span class="file-path">${esc(f.path)}</span><span class="file-meta">${esc(f.note)}</span></div>`).join('')}
+            </div>
+          </div>` : ''}
+        </article>
+      `).join('') || '<p style="color:#94a3b8;">無符合搜尋條件的歷程項目。</p>';
+    }
+
+    function renderCommands(query = '') {
+      const box = document.getElementById('commands-container');
+      const q = query.trim().toLowerCase();
+      const groups = chronicle.commandGroups.filter(g => !q || JSON.stringify(g).toLowerCase().includes(q));
+      box.innerHTML = groups.map(g => `
+        <div class="timeline-card">
+          <h3 style="margin:0 0 10px; color:#fff;">${esc(g.category)}</h3>
+          ${g.items.map(it => `
+            <div style="margin-bottom:10px;">
+              <div style="font-size:13px; color:#cbd5e1; margin-bottom:4px;"><strong>${esc(it.purpose)}</strong> — <span style="color:#94a3b8;">${esc(it.result)}</span></div>
+              <div class="cmd-pre"><button class="copy-btn" data-copy="${esc(it.cmd)}">複製</button>${esc(it.cmd)}</div>
+            </div>
+          `).join('')}
+        </div>
+      `).join('');
+    }
+
+    function renderGit(query = '') {
+      const box = document.getElementById('git-container');
+      const q = query.trim().toLowerCase();
+      const commits = chronicle.gitCommits.filter(c => !q || JSON.stringify(c).toLowerCase().includes(q));
+      box.innerHTML = commits.map(c => `
+        <div class="timeline-card">
+          <div class="timeline-head">
+            <div>
+              <span class="badge b-git">${esc(c.hash)}</span>
+              ${c.tag ? `<span class="badge b-p4" style="margin-left:6px;">Tag: ${esc(c.tag)}</span>` : ''}
+              <strong style="margin-left:8px;">${esc(c.message)}</strong>
+            </div>
+            <span class="time-tag">${esc(c.date)}</span>
+          </div>
+          <div style="font-size:13px; color:#94a3b8; margin-bottom:8px;">${esc(c.summary)}</div>
+          <div class="file-list">
+            ${c.files.map(f => `<div class="file-item"><span class="file-path">${esc(f.path)}</span><span class="file-meta">${esc(f.stat)}</span></div>`).join('')}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderBoard(agentFilter = 'all', query = '') {
+      const box = document.getElementById('board-container');
+      const q = query.trim().toLowerCase();
+      const msgs = chronicle.boardMessages.filter(m => {
+        if (agentFilter !== 'all' && m.agent !== agentFilter) return false;
+        if (!q) return true;
+        return JSON.stringify(m).toLowerCase().includes(q);
+      });
+      box.innerHTML = msgs.map(m => `
+        <div class="board-msg">
+          <div class="board-head">
+            <span><strong class="board-agent">#${m.seq} @${esc(m.agent)}</strong> (${esc(m.phase)})</span>
+            <span>${esc(m.time)}</span>
+          </div>
+          <div class="board-body">${esc(m.text)}</div>
+        </div>
+      `).join('') || '<p style="color:#94a3b8;">無符合條件的看板訊息。</p>';
+    }
+
+    function simpleMarkdownToHtml(md) {
+      const lines = md.replace(/\r\n/g, '\n').split('\n');
+      let out = [];
+      let inCode = false;
+      let inTable = false;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.startsWith('```')) {
+          if (inTable) { out.push('</tbody></table>'); inTable = false; }
+          if (!inCode) { out.push('<pre><code>'); inCode = true; }
+          else { out.push('</code></pre>'); inCode = false; }
+          continue;
+        }
+        if (inCode) { out.push(esc(line) + '\n'); continue; }
+        if (line.trim().startsWith('|') && line.trim().endsWith('|')) {
+          const cells = line.trim().slice(1, -1).split('|').map(c => c.trim());
+          if (cells.every(c => /^[-:\s]+$/.test(c))) continue;
+          if (!inTable) {
+            out.push('<table><thead><tr>' + cells.map(c => `<th>${inlineMd(c)}</th>`).join('') + '</tr></thead><tbody>');
+            inTable = true;
+          } else {
+            out.push('<tr>' + cells.map(c => `<td>${inlineMd(c)}</td>`).join('') + '</tr>');
+          }
+          continue;
+        }
+        if (inTable) { out.push('</tbody></table>'); inTable = false; }
+        if (line.startsWith('# ')) { out.push(`<h1>${inlineMd(line.slice(2))}</h1>`); }
+        else if (line.startsWith('## ')) { out.push(`<h2>${inlineMd(line.slice(3))}</h2>`); }
+        else if (line.startsWith('### ')) { out.push(`<h3>${inlineMd(line.slice(4))}</h3>`); }
+        else if (line.startsWith('- ') || /^\d+\.\s/.test(line)) { out.push(`<div style="margin:3px 0 3px 16px;">• ${inlineMd(line.replace(/^(- |\d+\.\s)/, ''))}</div>`); }
+        else if (line.trim() === '---') { out.push('<hr style="border:none;border-top:1px solid #263554;margin:14px 0;">'); }
+        else if (line.trim()) { out.push(`<p>${inlineMd(line)}</p>`); }
+      }
+      if (inTable) out.push('</tbody></table>');
+      if (inCode) out.push('</code></pre>');
+      return out.join('\n');
+    }
+
+    function inlineMd(s) {
+      return esc(s)
+        .replace(/`([^`]+)`/g, '<code style="background:#070c17;padding:1px 5px;border-radius:4px;color:#7dd3fc;">$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    }
+
+    let currentMdIndex = 0;
+    let showRawMd = false;
+    function renderMdViewer() {
+      const tabs = document.getElementById('md-tabs');
+      tabs.innerHTML = mdDocs.map((d, idx) => `
+        <button class="pill-btn ${idx === currentMdIndex ? 'active' : ''}" data-md-idx="${idx}">${esc(d.name)}</button>
+      `).join('');
+      const doc = mdDocs[currentMdIndex];
+      document.getElementById('md-rendered').innerHTML = simpleMarkdownToHtml(doc.content);
+      document.getElementById('md-raw').value = doc.content;
+      document.getElementById('md-rendered').classList.toggle('hidden', showRawMd);
+      document.getElementById('md-raw').classList.toggle('hidden', !showRawMd);
+    }
+
+    let activePhase = 'all';
+    let activeAgent = 'all';
+    let searchQuery = '';
+
+    document.getElementById('phase-filter').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-phase]');
+      if (!btn) return;
+      activePhase = btn.dataset.phase;
+      document.querySelectorAll('#phase-filter .pill-btn').forEach(b => b.classList.toggle('active', b === btn));
+      renderTimeline(activePhase, searchQuery);
+    });
+
+    document.getElementById('board-filter').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-agent]');
+      if (!btn) return;
+      activeAgent = btn.dataset.agent;
+      document.querySelectorAll('#board-filter .pill-btn').forEach(b => b.classList.toggle('active', b === btn));
+      renderBoard(activeAgent, searchQuery);
+    });
+
+    document.getElementById('md-tabs').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-md-idx]');
+      if (!btn) return;
+      currentMdIndex = Number(btn.dataset.mdIdx);
+      renderMdViewer();
+    });
+
+    document.getElementById('btn-toggle-raw-md').addEventListener('click', () => {
+      showRawMd = !showRawMd;
+      renderMdViewer();
+    });
+
+    document.getElementById('global-search').addEventListener('input', e => {
+      searchQuery = e.target.value;
+      renderTimeline(activePhase, searchQuery);
+      renderCommands(searchQuery);
+      renderGit(searchQuery);
+      renderBoard(activeAgent, searchQuery);
+    });
+
+    document.body.addEventListener('click', e => {
+      const btn = e.target.closest('.copy-btn');
+      if (!btn) return;
+      navigator.clipboard?.writeText(btn.dataset.copy).then(() => {
+        const old = btn.textContent;
+        btn.textContent = '已複製';
+        setTimeout(() => { btn.textContent = old; }, 1000);
+      });
+    });
+
+    renderTimeline();
+    renderCommands();
+    renderGit();
+    renderBoard();
+    renderMdViewer();
+  </script>
+</body>
+</html>

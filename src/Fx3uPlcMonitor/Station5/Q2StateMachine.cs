@@ -815,6 +815,16 @@ public sealed class Q2StateMachine
                     HasCompletedOriginReturn = true;
                     TransitionTo(Q2Phase.Step1_Standby, utcNow, "原點復歸完成，系統待機中。");
                 }
+                else if (!currentX[MechatronicsQ2Map.X2_b0])
+                {
+                    UpdateYellowBlink(commands, desiredY, utcNow);
+                    TransitionTo(Q2Phase.Step24_ReturnHorizBack, utcNow, "偵測水平缸未回 b0，重新縮回 B-...");
+                }
+                else if (!currentX[MechatronicsQ2Map.X5_p0])
+                {
+                    UpdateYellowBlink(commands, desiredY, utcNow);
+                    TransitionTo(Q2Phase.Step25_ReturnTrayHome, utcNow, "偵測整列盤未回 p0，重新退回 R2+...");
+                }
                 else
                 {
                     UpdateYellowBlink(commands, desiredY, utcNow);

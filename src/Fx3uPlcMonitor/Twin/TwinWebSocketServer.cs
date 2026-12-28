@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Fx3uPlcMonitor.Communication;
@@ -30,8 +32,11 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
     private readonly Lock _lifecycleLock = new();
 
     private TcpListener? _listener;
+    private TcpListener? _httpsListener;
+    private X509Certificate2? _serverCert;
     private CancellationTokenSource? _cts;
     private Task? _acceptLoopTask;
+    private Task? _httpsAcceptLoopTask;
     private TwinPlcStateSnapshot? _latestSnapshot;
     private long _clientSeq;
     private volatile bool _isRunning;
@@ -55,8 +60,14 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
     /// <summary>實際綁定的 Loopback 連接埠。</summary>
     public int Port { get; private set; }
 
+    /// <summary>實際綁定的 HTTPS/WSS 網路連接埠。</summary>
+    public int HttpsPort { get; private set; }
+
     /// <summary>本地 3D 數位孿生 HTTP 入口網址。</summary>
     public string HttpUrl => Port > 0 ? $"http://127.0.0.1:{Port}/" : string.Empty;
+
+    /// <summary>網路連線 3D 數位孿生 HTTPS 入口網址。</summary>
+    public string HttpsUrl => HttpsPort > 0 ? $"https://{GetLocalLanIp()}:{HttpsPort}/" : string.Empty;
 
     /// <summary>本地 WebSocket 端點網址。</summary>
     public string WebSocketUrl => Port > 0 ? $"ws://127.0.0.1:{Port}/ws" : string.Empty;
@@ -84,6 +95,24 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
     public event Func<TwinForceYRequest, Task<TwinCommandAck>>? ForceYRequested;
 
     /// <summary>
+    /// 收到前端 <c>simFeed</c>（離線模擬手動進料）指令時的處理委派與事件。
+    /// </summary>
+    public Func<TwinSimFeedRequest, Task<TwinCommandAck>>? SimFeedHandler { get; set; }
+    public event Func<TwinSimFeedRequest, Task<TwinCommandAck>>? SimFeedRequested;
+
+    /// <summary>
+    /// 收到前端 <c>stRst</c>（啟動/復歸 X16 脈衝）指令時的處理委派與事件。
+    /// </summary>
+    public Func<Task<TwinCommandAck>>? StartResetHandler { get; set; }
+    public event Func<Task<TwinCommandAck>>? StartResetRequested;
+
+    /// <summary>
+    /// 收到前端 <c>epsonFeed</c>（數位孿生頁面觸發 Epson 手臂進料）指令時的處理委派與事件。
+    /// </summary>
+    public Func<TwinEpsonFeedRequest, Task<TwinCommandAck>>? EpsonFeedHandler { get; set; }
+    public event Func<TwinEpsonFeedRequest, Task<TwinCommandAck>>? EpsonFeedRequested;
+
+    /// <summary>
     /// WebSocket 雙向封包紀錄事件（包含 [WS TX] 與 [WS RX]）。
     /// </summary>
     public event Action<TwinPacketLogEntry>? PacketLogged;
@@ -106,12 +135,57 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
                 return;
             }
 
-            TcpListener listener = StartListenerWithFallback(_preferredPort);
+            TcpListener listener = StartListenerWithFallback(IPAddress.Loopback, _preferredPort);
             Port = ((IPEndPoint)listener.LocalEndpoint).Port;
             _listener = listener;
             _cts = new CancellationTokenSource();
             _isRunning = true;
-            _acceptLoopTask = Task.Run(() => AcceptLoopAsync(listener, _cts.Token));
+            _acceptLoopTask = Task.Run(() => AcceptLoopAsync(listener, useTls: false, _cts.Token));
+
+            try
+            {
+                _serverCert ??= CreateSelfSignedCertificate();
+                int preferredHttpsPort = _preferredPort > 0 ? _preferredPort + 1 : 0;
+                TcpListener httpsListener = StartListenerWithFallback(IPAddress.Any, preferredHttpsPort);
+                HttpsPort = ((IPEndPoint)httpsListener.LocalEndpoint).Port;
+                _httpsListener = httpsListener;
+                _httpsAcceptLoopTask = Task.Run(() => AcceptLoopAsync(httpsListener, useTls: true, _cts.Token));
+            }
+            catch
+            {
+                HttpsPort = 0;
+            }
+        }
+    }
+
+    public async Task BroadcastEpsonLogAsync(string message, CancellationToken cancellationToken = default)
+    {
+        if (!_isRunning || _disposed || _clients.IsEmpty)
+        {
+            return;
+        }
+
+        var logMsg = new TwinEpsonLogMessage
+        {
+            Type = "epsonLog",
+            TimestampUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            Message = message
+        };
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(logMsg, TwinJsonOptions.Default);
+
+        List<Task> sendTasks = [];
+        foreach (KeyValuePair<string, ClientConnection> pair in _clients)
+        {
+            ClientConnection client = pair.Value;
+            if (client.Socket.State == WebSocketState.Open)
+            {
+                sendTasks.Add(SendPayloadSafeAsync(client, payload, cancellationToken));
+            }
+        }
+
+        if (sendTasks.Count > 0)
+        {
+            await Task.WhenAll(sendTasks).ConfigureAwait(false);
         }
     }
 
@@ -271,11 +345,11 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
         await StopAsync().ConfigureAwait(false);
     }
 
-    private static TcpListener StartListenerWithFallback(int preferredPort)
+    private static TcpListener StartListenerWithFallback(IPAddress address, int preferredPort)
     {
         if (preferredPort > 0)
         {
-            var preferred = new TcpListener(IPAddress.Loopback, preferredPort);
+            var preferred = new TcpListener(address, preferredPort);
             try
             {
                 preferred.Start();
@@ -294,12 +368,12 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
             }
         }
 
-        var fallback = new TcpListener(IPAddress.Loopback, 0);
+        var fallback = new TcpListener(address, 0);
         fallback.Start();
         return fallback;
     }
 
-    private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
+    private async Task AcceptLoopAsync(TcpListener listener, bool useTls, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -327,20 +401,29 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
                 continue;
             }
 
-            _ = Task.Run(() => HandleTcpConnectionAsync(tcpClient, ct), CancellationToken.None);
+            _ = Task.Run(() => HandleTcpConnectionAsync(tcpClient, useTls, ct), CancellationToken.None);
         }
     }
 
-    private async Task HandleTcpConnectionAsync(TcpClient tcpClient, CancellationToken serverCt)
+    private async Task HandleTcpConnectionAsync(TcpClient tcpClient, bool useTls, CancellationToken serverCt)
     {
         tcpClient.NoDelay = true;
         bool handedOffToWebSocket = false;
 
         try
         {
-            NetworkStream stream = tcpClient.GetStream();
+            Stream stream = tcpClient.GetStream();
             using var handshakeTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(serverCt);
             handshakeTimeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+
+            if (useTls && _serverCert is not null)
+            {
+                var sslStream = new SslStream(stream, leaveInnerStreamOpen: false);
+                await sslStream.AuthenticateAsServerAsync(_serverCert, clientCertificateRequired: false, checkCertificateRevocation: false)
+                    .WaitAsync(handshakeTimeoutCts.Token)
+                    .ConfigureAwait(false);
+                stream = sslStream;
+            }
 
             HttpRequestHead? request = await ReadHttpRequestHeadAsync(stream, handshakeTimeoutCts.Token).ConfigureAwait(false);
             if (request is null)
@@ -386,7 +469,7 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
         }
     }
 
-    private async Task HandleStaticHttpRequestAsync(NetworkStream stream, HttpRequestHead request, CancellationToken ct)
+    private async Task HandleStaticHttpRequestAsync(Stream stream, HttpRequestHead request, CancellationToken ct)
     {
         if (!request.Method.Equals("GET", StringComparison.OrdinalIgnoreCase) &&
             !request.Method.Equals("HEAD", StringComparison.OrdinalIgnoreCase))
@@ -429,7 +512,7 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
             $"HTTP/1.1 200 OK\r\n" +
             $"Content-Type: {mimeType}\r\n" +
             $"Content-Length: {content.Length}\r\n" +
-            $"Cache-Control: no-cache\r\n" +
+            $"Cache-Control: no-store, must-revalidate\r\n" +
             $"Connection: close\r\n" +
             $"\r\n";
 
@@ -443,7 +526,7 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
         await stream.FlushAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task RunWebSocketClientSessionAsync(TcpClient tcpClient, NetworkStream stream, CancellationToken ct)
+    private async Task RunWebSocketClientSessionAsync(TcpClient tcpClient, Stream stream, CancellationToken ct)
     {
         string clientId = $"ws-{Interlocked.Increment(ref _clientSeq)}";
         using WebSocket ws = WebSocket.CreateFromStream(
@@ -606,6 +689,60 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
             return;
         }
 
+        if (string.Equals(messageType, "simFeed", StringComparison.OrdinalIgnoreCase))
+        {
+            TwinSimFeedRequest? req = JsonSerializer.Deserialize<TwinSimFeedRequest>(json, TwinJsonOptions.Default);
+            if (req is null)
+            {
+                return;
+            }
+
+            RecordPacket("RX", client.ClientId, "simFeed", $"simFeed workpiece={req.WorkpieceType}", json);
+            TwinCommandAck ack = await ExecuteSimFeedRequestAsync(req).ConfigureAwait(false);
+            await SendObjectAsync(
+                    client,
+                    ack,
+                    "commandAck",
+                    $"commandAck accepted={ack.Accepted} msg=\"{ack.Message}\"",
+                    ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        if (string.Equals(messageType, "stRst", StringComparison.OrdinalIgnoreCase))
+        {
+            RecordPacket("RX", client.ClientId, "stRst", "stRst (X16 啟動/復歸)", json);
+            TwinCommandAck ack = await ExecuteStartResetRequestAsync().ConfigureAwait(false);
+            await SendObjectAsync(
+                    client,
+                    ack,
+                    "commandAck",
+                    $"commandAck accepted={ack.Accepted} msg=\"{ack.Message}\"",
+                    ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        if (string.Equals(messageType, "epsonFeed", StringComparison.OrdinalIgnoreCase))
+        {
+            TwinEpsonFeedRequest? req = JsonSerializer.Deserialize<TwinEpsonFeedRequest>(json, TwinJsonOptions.Default);
+            if (req is null)
+            {
+                return;
+            }
+
+            RecordPacket("RX", client.ClientId, "epsonFeed", $"epsonFeed cmd={req.Command}", json);
+            TwinCommandAck ack = await ExecuteEpsonFeedRequestAsync(req).ConfigureAwait(false);
+            await SendObjectAsync(
+                    client,
+                    ack,
+                    "commandAck",
+                    $"commandAck accepted={ack.Accepted} msg=\"{ack.Message}\"",
+                    ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
         RecordPacket("RX", client.ClientId, messageType ?? "unknown", $"未支援封包型別: {messageType ?? "(none)"}", json);
     }
 
@@ -655,6 +792,40 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
                 PointIndex = req.PointIndex,
                 TurnOn = req.TurnOn,
                 Message = $"執行 ForceY 失敗：{ex.Message}",
+                TimestampUtcMs = nowMs
+            };
+        }
+    }
+
+    private async Task<TwinCommandAck> ExecuteSimFeedRequestAsync(TwinSimFeedRequest req)
+    {
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Func<TwinSimFeedRequest, Task<TwinCommandAck>>? handler = SimFeedHandler ?? SimFeedRequested;
+        if (handler is null)
+        {
+            return new TwinCommandAck
+            {
+                Type = "commandAck",
+                Accepted = false,
+                PointIndex = -1,
+                Message = "尚未註冊 C# 端 SimFeedHandler。",
+                TimestampUtcMs = nowMs
+            };
+        }
+
+        try
+        {
+            TwinCommandAck ack = await handler(req).ConfigureAwait(false);
+            return ack.TimestampUtcMs > 0 ? ack : ack with { TimestampUtcMs = nowMs };
+        }
+        catch (Exception ex)
+        {
+            return new TwinCommandAck
+            {
+                Type = "commandAck",
+                Accepted = false,
+                PointIndex = -1,
+                Message = $"模擬進料失敗：{ex.Message}",
                 TimestampUtcMs = nowMs
             };
         }
@@ -805,7 +976,7 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
         }
     }
 
-    private static async Task<HttpRequestHead?> ReadHttpRequestHeadAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task<HttpRequestHead?> ReadHttpRequestHeadAsync(Stream stream, CancellationToken ct)
     {
         byte[] buffer = new byte[MaxHttpHeaderBytes];
         byte[] singleByte = new byte[1];
@@ -923,7 +1094,7 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
         return false;
     }
 
-    private static async Task WriteWebSocketUpgradeResponseAsync(NetworkStream stream, string acceptKey, CancellationToken ct)
+    private static async Task WriteWebSocketUpgradeResponseAsync(Stream stream, string acceptKey, CancellationToken ct)
     {
         string response =
             "HTTP/1.1 101 Switching Protocols\r\n" +
@@ -938,7 +1109,7 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
     }
 
     private static async Task WritePlainResponseAsync(
-        NetworkStream stream,
+        Stream stream,
         int statusCode,
         string statusText,
         string body,
@@ -1014,5 +1185,108 @@ public sealed class TwinWebSocketServer : IDisposable, IAsyncDisposable
 
             SendLock.Dispose();
         }
+    }
+
+    private async Task<TwinCommandAck> ExecuteStartResetRequestAsync()
+    {
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Func<Task<TwinCommandAck>>? handler = StartResetHandler ?? StartResetRequested;
+        if (handler is null)
+        {
+            return new TwinCommandAck
+            {
+                Accepted = false,
+                PointIndex = 14,
+                TurnOn = false,
+                Message = "未註冊 ST/RST 處理器。",
+                TimestampUtcMs = nowMs
+            };
+        }
+
+        try
+        {
+            return await handler().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            return new TwinCommandAck
+            {
+                Accepted = false,
+                PointIndex = 14,
+                TurnOn = false,
+                Message = $"ST/RST 執行失敗：{ex.Message}",
+                TimestampUtcMs = nowMs
+            };
+        }
+    }
+
+    private async Task<TwinCommandAck> ExecuteEpsonFeedRequestAsync(TwinEpsonFeedRequest req)
+    {
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Func<TwinEpsonFeedRequest, Task<TwinCommandAck>>? handler = EpsonFeedHandler ?? EpsonFeedRequested;
+        if (handler is null)
+        {
+            return new TwinCommandAck
+            {
+                Accepted = false,
+                Message = "未註冊 Epson 手臂進料處理器。",
+                TimestampUtcMs = nowMs
+            };
+        }
+
+        try
+        {
+            return await handler(req).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            return new TwinCommandAck
+            {
+                Accepted = false,
+                Message = $"Epson 手臂指令執行失敗：{ex.Message}",
+                TimestampUtcMs = nowMs
+            };
+        }
+    }
+
+    private static string GetLocalLanIp()
+    {
+        try
+        {
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0);
+            socket.Connect("8.8.8.8", 65530);
+            if (socket.LocalEndPoint is IPEndPoint endPoint)
+            {
+                return endPoint.Address.ToString();
+            }
+        }
+        catch
+        {
+            // 離線或無對外路由時退回主機名稱或 127.0.0.1
+        }
+        return "127.0.0.1";
+    }
+
+    private static X509Certificate2 CreateSelfSignedCertificate()
+    {
+        using var rsa = RSA.Create(2048);
+        var req = new CertificateRequest(
+            "CN=Fx3uPlcMonitor-Twin",
+            rsa,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+
+        var sanBuilder = new SubjectAlternativeNameBuilder();
+        sanBuilder.AddDnsName("localhost");
+        sanBuilder.AddIpAddress(IPAddress.Loopback);
+        if (IPAddress.TryParse(GetLocalLanIp(), out IPAddress? lanIp))
+        {
+            sanBuilder.AddIpAddress(lanIp);
+        }
+        req.CertificateExtensions.Add(sanBuilder.Build());
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using X509Certificate2 ephemeral = req.CreateSelfSigned(now.AddDays(-1), now.AddYears(5));
+        return X509CertificateLoader.LoadPkcs12(ephemeral.Export(X509ContentType.Pfx), null);
     }
 }

@@ -1156,26 +1156,23 @@ function updateWorkpieceVisual(state) {
 
   rig.workpieceRoundMesh.visible = isRound;
   rig.workpieceBoxMesh.visible = !isRound;
-  rig.workpieceStripeMesh.visible = !isRound;
+  rig.workpieceStripeMesh.visible = false;
 
-  const colorText = String(wp.colorName || '');
   if (isRound) {
-    rig.workpieceMatSilver.color.setHex(0xd1d5db);
+    // 紅色工件：圓形 柱狀; 輕
+    rig.workpieceMatSilver.color.setHex(0xdc2626);
+    rig.workpieceMatSilver.metalness = 0.25;
+    rig.workpieceMatSilver.roughness = 0.45;
   } else if (isSquarePlastic) {
-    if (colorText.includes('紅')) {
-      rig.workpieceMatPlastic.color.setHex(0xdc2626);
-      rig.workpieceMatStripe.color.setHex(0x111827);
-    } else if (colorText.includes('黑')) {
-      rig.workpieceMatPlastic.color.setHex(0x1e293b);
-      rig.workpieceMatStripe.color.setHex(0xdc2626);
-    } else {
-      rig.workpieceMatPlastic.color.setHex(0xf1f5f9);
-      rig.workpieceMatStripe.color.setHex(0xdc2626);
-    }
+    // 藍色工件：方形; 次重
+    rig.workpieceMatPlastic.color.setHex(0x2563eb);
+    rig.workpieceMatPlastic.metalness = 0.15;
+    rig.workpieceMatPlastic.roughness = 0.45;
   } else {
-    // SquareAluminum
-    rig.workpieceMatPlastic.color.setHex(0x94a3b8);
-    rig.workpieceMatStripe.color.setHex(0x1e293b);
+    // 銀色工件：方形; 重
+    rig.workpieceMatPlastic.color.setHex(0xd1d5db);
+    rig.workpieceMatPlastic.metalness = 0.85;
+    rig.workpieceMatPlastic.roughness = 0.22;
   }
 
   // 依據 phase 與 isGripperClosed 決定工件跟隨位置
@@ -1206,7 +1203,44 @@ function updateWorkpieceVisual(state) {
   }
 }
 
+function appendEpsonLog(text) {
+  const container = document.getElementById('epson-packet-log');
+  if (!container) return;
+  const line = document.createElement('div');
+  line.className = 'pkt-rx';
+  const now = new Date();
+  const ts = now.toTimeString().slice(0, 8);
+  line.textContent = `[${ts}] ${text}`;
+  container.prepend(line);
+  while (container.childElementCount > 30) {
+    container.removeChild(container.lastElementChild);
+  }
+}
+
+function updateEpsonUi(state) {
+  const dot = document.getElementById('epson-dot');
+  const text = document.getElementById('epson-status-text');
+  const connected = Boolean(state && state.epsonConnected);
+  const port = (state && state.epsonServerPort) || 18400;
+  const endpoint = (state && state.epsonEndpoint) || '';
+
+  if (dot) {
+    dot.className = `status-dot ${connected ? 'dot-online' : 'dot-offline'}`;
+  }
+  if (text) {
+    text.textContent = connected
+      ? `已連線 (${endpoint || '127.0.0.1'})`
+      : `等待 Epson 連線 (Port ${port})...`;
+  }
+
+  for (const id of ['btn-epson-feed-all', 'btn-epson-feed-red', 'btn-epson-feed-silver', 'btn-epson-feed-blue']) {
+    const btn = document.getElementById(id);
+    if (btn) btn.disabled = !connected;
+  }
+}
+
 function updateHudFromState(state) {
+  updateEpsonUi(state);
   const x = state.x || [];
   const y = state.y || [];
   const wp = state.workpiece || {};
@@ -1365,6 +1399,11 @@ function connectWebSocket() {
       return;
     }
 
+    if (msg.type === 'epsonLog') {
+      appendEpsonLog(msg.message || '');
+      return;
+    }
+
     if (msg.type === 'plcState') {
       runtimeState.lastState = msg;
       computeTargetsFromState(msg);
@@ -1493,9 +1532,245 @@ function renderLoop(nowPerfMs) {
 }
 
 // ============================================================================
+// 視覺辨識 (Google Teachable Machine) 與入料槽工件佇列
+// ============================================================================
+const TM_MODEL_URL = 'https://teachablemachine.withgoogle.com/models/9qTK8X4ar/';
+const visionState = {
+  active: false,
+  model: null,
+  webcam: null,
+  rafId: 0,
+  lastClass: null,
+  lastLightKey: null,
+  infeedItems: [],
+  infeedGroup: null
+};
+
+function getDesiredLightsForClass(className) {
+  const key = (className || '').trim().toLowerCase();
+  if (key === 'blue') {
+    return { key: 'blue', rl: false, yl: false, gl: true, text: '亮綠燈 (Y17)' };
+  }
+  if (key === 'red') {
+    return { key: 'red', rl: true, yl: false, gl: false, text: '亮紅燈 (Y15)' };
+  }
+  if (key === 'silve' || key === 'silver') {
+    return { key: 'silve', rl: false, yl: true, gl: false, text: '亮黃燈 (Y16)' };
+  }
+  return { key: 'null', rl: false, yl: false, gl: false, text: '不亮燈 (全滅)' };
+}
+
+function syncVisionLightsToPlc(desired) {
+  if (!runtimeState.wsConnected) return;
+  if (visionState.lastLightKey === desired.key) return;
+  visionState.lastLightKey = desired.key;
+
+  const y = runtimeState.lastState?.y;
+  if (!y || y[Y_INDEX.RL] !== desired.rl) {
+    sendForceY(Y_INDEX.RL, desired.rl, `視覺(${desired.key}) -> Y15 紅燈`);
+  }
+  if (!y || y[Y_INDEX.YL] !== desired.yl) {
+    sendForceY(Y_INDEX.YL, desired.yl, `視覺(${desired.key}) -> Y16 黃燈`);
+  }
+  if (!y || y[Y_INDEX.GL] !== desired.gl) {
+    sendForceY(Y_INDEX.GL, desired.gl, `視覺(${desired.key}) -> Y17 綠燈`);
+  }
+}
+
+async function visionLoop() {
+  if (!visionState.active || !visionState.webcam || !visionState.model) return;
+  visionState.webcam.update();
+  const predictions = await visionState.model.predict(visionState.webcam.canvas);
+  let best = predictions[0];
+  for (let i = 1; i < predictions.length; i++) {
+    if (predictions[i].probability > best.probability) {
+      best = predictions[i];
+    }
+  }
+
+  const resultEl = document.getElementById('vision-result');
+  const lightEl = document.getElementById('vision-light-status');
+  if (best) {
+    visionState.lastClass = best.className;
+    const pct = Math.round(best.probability * 100);
+    const desired = getDesiredLightsForClass(best.className);
+    if (resultEl) resultEl.textContent = `辨識結果：${best.className} (${pct}%)`;
+    if (lightEl) lightEl.textContent = `燈號：${desired.text}`;
+    syncVisionLightsToPlc(desired);
+  }
+
+  if (visionState.active) {
+    visionState.rafId = requestAnimationFrame(visionLoop);
+  }
+}
+
+async function toggleVision() {
+  const btn = document.getElementById('btn-vision-toggle');
+  const container = document.getElementById('vision-webcam-container');
+  const resultEl = document.getElementById('vision-result');
+  const lightEl = document.getElementById('vision-light-status');
+
+  if (visionState.active) {
+    visionState.active = false;
+    if (visionState.rafId) cancelAnimationFrame(visionState.rafId);
+    if (visionState.webcam) {
+      await visionState.webcam.stop();
+      visionState.webcam = null;
+    }
+    if (container) {
+      container.innerHTML = '';
+      container.classList.add('hidden');
+    }
+    visionState.lastLightKey = null;
+    if (btn) btn.textContent = '啟動視覺辨識';
+    if (resultEl) resultEl.textContent = '辨識結果：已停止';
+    if (lightEl) lightEl.textContent = '燈號：待機';
+    return;
+  }
+
+  if (typeof window.tmImage === 'undefined') {
+    if (resultEl) resultEl.textContent = '錯誤：Teachable Machine 程式庫未載入';
+    return;
+  }
+
+  try {
+    if (btn) btn.disabled = true;
+    if (resultEl) resultEl.textContent = '載入模型中...';
+    if (!visionState.model) {
+      visionState.model = await window.tmImage.load(
+        `${TM_MODEL_URL}model.json`,
+        `${TM_MODEL_URL}metadata.json`
+      );
+    }
+
+    const webcam = new window.tmImage.Webcam(200, 200, true);
+    await webcam.setup();
+    await webcam.play();
+    visionState.webcam = webcam;
+    visionState.active = true;
+    visionState.lastLightKey = null;
+
+    if (container) {
+      container.innerHTML = '';
+      container.appendChild(webcam.canvas);
+      container.classList.remove('hidden');
+    }
+    if (btn) btn.textContent = '停止視覺辨識';
+    visionState.rafId = requestAnimationFrame(visionLoop);
+  } catch (err) {
+    if (resultEl) resultEl.textContent = `視覺啟動失敗：${err.message || err}`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function getWorkpieceColorHex(className) {
+  const key = (className || '').trim().toLowerCase();
+  if (key === 'blue') return 0x2563eb;
+  if (key === 'red') return 0xdc2626;
+  return 0xcbd5e1; // Silve / 預設銀色
+}
+
+function addWorkpieceToInfeed() {
+  if (!scene) return;
+  if (!visionState.infeedGroup) {
+    visionState.infeedGroup = new THREE.Group();
+    // 預備進料台（對應實體模擬器左側 CenterTable）
+    const tableMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 0.22, 0.9),
+      new THREE.MeshStandardMaterial({ color: 0x1e4e68, metalness: 0.35, roughness: 0.6 })
+    );
+    tableMesh.position.set(0, 0.72, POS.FEED_Z + 1.05);
+    tableMesh.receiveShadow = true;
+    visionState.infeedGroup.add(tableMesh);
+    scene.add(visionState.infeedGroup);
+  }
+
+  const idx = visionState.infeedItems.length;
+  const key = (visionState.lastClass || '').trim().toLowerCase();
+  const isRed = key === 'red';
+  const colorHex = getWorkpieceColorHex(visionState.lastClass);
+  const geom = isRed
+    ? new THREE.CylinderGeometry(0.24, 0.24, 0.30, 24)
+    : new THREE.BoxGeometry(0.46, 0.24, 0.46);
+  const mesh = new THREE.Mesh(
+    geom,
+    new THREE.MeshStandardMaterial({
+      color: colorHex,
+      metalness: colorHex === 0xcbd5e1 ? 0.82 : 0.22,
+      roughness: colorHex === 0xcbd5e1 ? 0.24 : 0.45
+    })
+  );
+  mesh.position.set((idx % 3 - 1) * 0.46, 0.98 + Math.floor(idx / 3) * 0.28, POS.FEED_Z + 1.05);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  visionState.infeedGroup.add(mesh);
+  visionState.infeedItems.push(mesh);
+
+  const countEl = document.getElementById('infeed-count');
+  if (countEl) countEl.textContent = String(visionState.infeedItems.length);
+}
+
+function clearInfeedWorkpieces() {
+  if (visionState.infeedGroup) {
+    while (visionState.infeedItems.length > 0) {
+      const child = visionState.infeedItems.pop();
+      visionState.infeedGroup.remove(child);
+    }
+  }
+  const countEl = document.getElementById('infeed-count');
+  if (countEl) countEl.textContent = '0';
+}
+
+function initVisionAndInfeedControls() {
+  const btnVision = document.getElementById('btn-vision-toggle');
+  if (btnVision) btnVision.addEventListener('click', toggleVision);
+
+  const btnAdd = document.getElementById('btn-add-workpiece');
+  if (btnAdd) btnAdd.addEventListener('click', addWorkpieceToInfeed);
+
+  const btnClear = document.getElementById('btn-clear-workpiece');
+  if (btnClear) btnClear.addEventListener('click', clearInfeedWorkpieces);
+
+  const btnStRst = document.getElementById('btn-st-rst');
+  if (btnStRst) {
+    btnStRst.addEventListener('click', () => {
+      if (!runtimeState.wsConnected) {
+        appendPacketLog('ERR', 'WebSocket 未連線，無法送出 ST/RST 指令');
+        return;
+      }
+      sendJson({ type: 'stRst' });
+      appendPacketLog('TX', '送出 ST/RST (X16) 啟動/復歸脈衝');
+    });
+  }
+
+  const epsonCmdMap = [
+    ['btn-epson-feed-all', 'START_FEED'],
+    ['btn-epson-feed-red', 'FEED:RED'],
+    ['btn-epson-feed-silver', 'FEED:SILVER'],
+    ['btn-epson-feed-blue', 'FEED:BLUE']
+  ];
+  for (const [id, cmd] of epsonCmdMap) {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.addEventListener('click', () => {
+        if (!runtimeState.wsConnected || !runtimeState.lastState?.epsonConnected) {
+          appendPacketLog('ERR', 'Epson 手臂尚未連線至 Server，必須連線成功才可動作');
+          return;
+        }
+        sendJson({ type: 'epsonFeed', command: cmd });
+        appendPacketLog('TX', `送出 Epson 進料指令：${cmd}`);
+      });
+    }
+  }
+}
+
+// ============================================================================
 // 啟動入口
 // ============================================================================
 initHudControls();
+initVisionAndInfeedControls();
 initThreeScene();
 connectWebSocket();
 requestAnimationFrame(renderLoop);

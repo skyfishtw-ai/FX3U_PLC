@@ -18,6 +18,7 @@ partial class MainForm
     private ComboBox cboPollInterval = null!;
     private Button btnReadOnce = null!;
     private Button btnSequenceFlow = null!;
+    private Button btnEpsonServer = null!;
     private Button btnGlobalEms = null!;
     private Label lblConnectionStatus = null!;
 
@@ -66,6 +67,7 @@ partial class MainForm
         cboPollInterval = new ComboBox();
         btnReadOnce = new Button();
         btnSequenceFlow = new Button();
+        btnEpsonServer = new Button();
         btnGlobalEms = new Button();
         lblConnectionStatus = new Label();
 
@@ -106,7 +108,7 @@ partial class MainForm
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
         BackColor = Color.FromArgb(241, 245, 249);
-        ClientSize = new Size(1220, 860);
+        ClientSize = new Size(1360, 860);
         MinimumSize = new Size(1120, 780);
         Name = "MainForm";
         StartPosition = FormStartPosition.CenterScreen;
@@ -128,6 +130,7 @@ partial class MainForm
         pnlHeader.Controls.Add(cboPollInterval);
         pnlHeader.Controls.Add(btnReadOnce);
         pnlHeader.Controls.Add(btnSequenceFlow);
+        pnlHeader.Controls.Add(btnEpsonServer);
         pnlHeader.Controls.Add(btnGlobalEms);
         pnlHeader.Controls.Add(lblConnectionStatus);
 
@@ -197,13 +200,23 @@ partial class MainForm
         btnSequenceFlow.Text = "動作流程 / Log";
         btnSequenceFlow.Click += BtnSequenceFlow_Click;
 
+        btnEpsonServer.BackColor = Color.FromArgb(51, 65, 85);
+        btnEpsonServer.FlatStyle = FlatStyle.Flat;
+        btnEpsonServer.FlatAppearance.BorderSize = 0;
+        btnEpsonServer.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+        btnEpsonServer.ForeColor = Color.White;
+        btnEpsonServer.Location = new Point(892, 15);
+        btnEpsonServer.Size = new Size(138, 30);
+        btnEpsonServer.Text = "開啟 Epson Server";
+        btnEpsonServer.Click += BtnEpsonServer_Click;
+
         btnGlobalEms.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         btnGlobalEms.BackColor = Color.FromArgb(220, 38, 38);
         btnGlobalEms.FlatStyle = FlatStyle.Flat;
         btnGlobalEms.FlatAppearance.BorderSize = 0;
         btnGlobalEms.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
         btnGlobalEms.ForeColor = Color.White;
-        btnGlobalEms.Location = new Point(904, 15);
+        btnGlobalEms.Location = new Point(1044, 15);
         btnGlobalEms.Size = new Size(116, 30);
         btnGlobalEms.Text = "急停 (EMS)";
         btnGlobalEms.Enabled = false;
@@ -213,7 +226,7 @@ partial class MainForm
         lblConnectionStatus.BackColor = Color.FromArgb(226, 232, 240);
         lblConnectionStatus.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
         lblConnectionStatus.ForeColor = Color.FromArgb(51, 65, 85);
-        lblConnectionStatus.Location = new Point(1028, 16);
+        lblConnectionStatus.Location = new Point(1168, 16);
         lblConnectionStatus.Size = new Size(176, 28);
         lblConnectionStatus.Text = "● 未連線";
         lblConnectionStatus.TextAlign = ContentAlignment.MiddleCenter;

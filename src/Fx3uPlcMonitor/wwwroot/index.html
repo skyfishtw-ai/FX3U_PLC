@@ -6,6 +6,8 @@
   <title>機電整合丙級第五題 — 3D 數位孿生（虛實同動）</title>
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/twin.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
   <script type="importmap">
     {
       "imports": {
@@ -49,6 +51,7 @@
           <span class="metric-label">RX / TX</span>
           <span id="pkt-counters" class="metric-value">0 / 0</span>
         </div>
+        <button id="btn-st-rst" type="button" class="topbar-btn">啟動 (ST/RST)</button>
         <button id="btn-reconnect" type="button" class="topbar-btn">重連 WS</button>
         <button id="btn-reset-cam" type="button" class="topbar-btn">重設視角</button>
       </div>
@@ -122,6 +125,24 @@
         <div class="card-header">關鍵輸入感測器 (X)</div>
         <div id="x-sensor-grid" class="x-sensor-grid"></div>
       </section>
+
+      <section class="card">
+        <div class="card-header">
+          <span>視覺辨識 (Teachable Machine)</span>
+          <span class="hint-tag">虛實同動</span>
+        </div>
+        <div class="vision-actions">
+          <button id="btn-vision-toggle" type="button" class="topbar-btn">啟動視覺辨識</button>
+          <span id="vision-light-status" class="kv-val">燈號：待機</span>
+        </div>
+        <div id="vision-webcam-container" class="vision-webcam-container hidden"></div>
+        <div id="vision-result" class="kv-val mono" style="margin-top:6px;">辨識結果：尚未啟動</div>
+        <div class="vision-actions" style="margin-top:8px;">
+          <button id="btn-add-workpiece" type="button" class="topbar-btn">增加工件到入料槽</button>
+          <button id="btn-clear-workpiece" type="button" class="topbar-btn">清空</button>
+          <span id="infeed-count" class="kv-val mono">0</span>
+        </div>
+      </section>
     </aside>
 
     <!-- 右側雙向控制 HUD -->
@@ -141,6 +162,24 @@
         </div>
 
         <div id="y-controls-grid" class="y-controls-grid"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <span>Epson C4 手臂連線 (Server)</span>
+          <span class="hint-tag">Port 18400</span>
+        </div>
+        <div class="metric-item" style="margin-bottom:8px;">
+          <span id="epson-dot" class="status-dot dot-offline"></span>
+          <span id="epson-status-text">等待 Epson 手臂連線...</span>
+        </div>
+        <div class="vision-actions">
+          <button id="btn-epson-feed-all" type="button" class="topbar-btn" disabled>自動進料全部</button>
+          <button id="btn-epson-feed-red" type="button" class="topbar-btn" disabled>進料：紅圓</button>
+          <button id="btn-epson-feed-silver" type="button" class="topbar-btn" disabled>進料：銀方</button>
+          <button id="btn-epson-feed-blue" type="button" class="topbar-btn" disabled>進料：藍方</button>
+        </div>
+        <div id="epson-packet-log" class="packet-log" style="max-height:110px; margin-top:8px;"></div>
       </section>
 
       <section class="card">

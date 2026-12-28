@@ -64,6 +64,9 @@ public sealed record TwinPlcStateSnapshot
     public bool PhysicalEmsTripped { get; init; }
     public bool SoftwareEmsLatched { get; init; }
     public bool IsGripperClosed { get; init; }
+    public bool EpsonConnected { get; init; }
+    public int EpsonServerPort { get; init; } = EpsonRcBridgeServer.DefaultPort;
+    public string EpsonEndpoint { get; init; } = string.Empty;
     public TwinWorkpieceSnapshot Workpiece { get; init; } = new();
     public TwinCountsSnapshot Counts { get; init; } = new();
 
@@ -155,6 +158,34 @@ public sealed record TwinCommandAck
     public bool TurnOn { get; init; }
     public string Message { get; init; } = string.Empty;
     public long TimestampUtcMs { get; init; }
+}
+
+/// <summary>
+/// 離線模擬手動進料請求（Client -> Server，"type": "simFeed"）。
+/// </summary>
+public sealed record TwinSimFeedRequest
+{
+    public string Type { get; init; } = "simFeed";
+    public string WorkpieceType { get; init; } = nameof(Q2WorkpieceType.None);
+}
+
+/// <summary>
+/// 數位孿生頁面觸發 Epson 手臂進料請求（Client -> Server，"type": "epsonFeed"）。
+/// </summary>
+public sealed record TwinEpsonFeedRequest
+{
+    public string Type { get; init; } = "epsonFeed";
+    public string Command { get; init; } = "START_FEED";
+}
+
+/// <summary>
+/// Epson 獨立連線日誌推播封包（Server -> Client，"type": "epsonLog"）。
+/// </summary>
+public sealed record TwinEpsonLogMessage
+{
+    public string Type { get; init; } = "epsonLog";
+    public long TimestampUtcMs { get; init; }
+    public string Message { get; init; } = string.Empty;
 }
 
 /// <summary>
