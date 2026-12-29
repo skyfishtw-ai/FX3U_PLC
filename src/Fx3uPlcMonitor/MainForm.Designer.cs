@@ -30,6 +30,8 @@ partial class MainForm
     private SequenceFlowControl sequenceFlowControl = null!;
     private TabPage tabTwin3d = null!;
     private TwinWebViewControl twinWebViewControl = null!;
+    private TabPage tabRestApi = null!;
+    private RestApiControl restApiControl = null!;
 
     private GroupBox grpInputsX = null!;
     private TableLayoutPanel tblInputsX = null!;
@@ -79,6 +81,8 @@ partial class MainForm
         sequenceFlowControl = new SequenceFlowControl();
         tabTwin3d = new TabPage();
         twinWebViewControl = new TwinWebViewControl();
+        tabRestApi = new TabPage();
+        restApiControl = new RestApiControl();
 
         grpInputsX = new GroupBox();
         tblInputsX = new TableLayoutPanel();
@@ -98,6 +102,7 @@ partial class MainForm
         tabStation5.SuspendLayout();
         tabSequenceFlow.SuspendLayout();
         tabTwin3d.SuspendLayout();
+        tabRestApi.SuspendLayout();
         grpInputsX.SuspendLayout();
         grpOutputsY.SuspendLayout();
         grpLog.SuspendLayout();
@@ -278,6 +283,7 @@ partial class MainForm
         tabMain.Controls.Add(tabStation5);
         tabMain.Controls.Add(tabSequenceFlow);
         tabMain.Controls.Add(tabTwin3d);
+        tabMain.Controls.Add(tabRestApi);
         tabMain.SelectedIndexChanged += TabMain_SelectedIndexChanged;
 
         // tabBasicIo
@@ -347,6 +353,12 @@ partial class MainForm
         twinWebViewControl.Dock = DockStyle.Fill;
         tabTwin3d.Controls.Add(twinWebViewControl);
 
+        // tabRestApi
+        tabRestApi.BackColor = Color.FromArgb(241, 245, 249);
+        tabRestApi.Text = "RESTful API (Ollama)";
+        restApiControl.Dock = DockStyle.Fill;
+        tabRestApi.Controls.Add(restApiControl);
+
         // pollTimer
         pollTimer.Interval = 50;
         pollTimer.Tick += PollTimer_Tick;
@@ -362,6 +374,7 @@ partial class MainForm
         tabStation5.ResumeLayout(false);
         tabSequenceFlow.ResumeLayout(false);
         tabTwin3d.ResumeLayout(false);
+        tabRestApi.ResumeLayout(false);
         grpInputsX.ResumeLayout(false);
         grpOutputsY.ResumeLayout(false);
         grpLog.ResumeLayout(false);

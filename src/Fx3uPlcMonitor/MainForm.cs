@@ -37,6 +37,7 @@ public sealed partial class MainForm : Form
         BuildPointMatrix();
         WireStation5Events();
         WireSequenceFlowControlEvents();
+        WireRestApiEvents();
         RefreshAvailablePorts();
         ApplyStatesToUi(_currentXStates, _currentYStates);
         StartTwinWebSocketServer();
@@ -294,6 +295,47 @@ public sealed partial class MainForm : Form
             _actionLogs.Clear();
             _sequenceFlowForm?.ClearActionLogDisplay();
         };
+    }
+
+    private void WireRestApiEvents()
+    {
+        restApiControl.LogMessage += OnRestApiLogMessage;
+        restApiControl.PlcStatusSummaryProvider = BuildPlcStatusSummaryForAi;
+    }
+
+    private void OnRestApiLogMessage(string message)
+    {
+        if (_isClosing || IsDisposed || Disposing)
+        {
+            return;
+        }
+
+        AppendLog($"[REST API] {message}");
+    }
+
+    private string BuildPlcStatusSummaryForAi()
+    {
+        bool connected = _plcClient?.IsConnected == true;
+        bool isSim = _plcClient is MockFx3uClient or Fx3uSimulatedClient;
+        string connText = !connected ? "未連線" : isSim ? "離線模擬" : "實機連線";
+
+        var activeX = new List<string>();
+        var activeY = new List<string>();
+        for (int i = 0; i < Fx3uProtocol.PointCount; i++)
+        {
+            if (_currentXStates[i]) activeX.Add(Fx3uProtocol.GetPointName("X", i));
+            if (_currentYStates[i]) activeY.Add(Fx3uProtocol.GetPointName("Y", i));
+        }
+
+        return
+            $"連線狀態: {connText}\n" +
+            $"第五題階段: {_q2.StepDisplayText} ({_q2.Phase})\n" +
+            $"運作模式: {_q2.ActiveMode}\n" +
+            $"急停狀態: {(_q2.IsEmergencyActive ? $"觸發中 (實體={_q2.PhysicalEmsTripped}, 軟體={_q2.SoftwareEmsLatched})" : "正常")}\n" +
+            $"目前工件: {_q2.MaterialDisplayName} / {_q2.ColorDisplayName}\n" +
+            $"計數統計: 良品={_q2.GoodCount}, 分流={_q2.DivertCount}, 格0={_q2.Slot0Count}, 格2={_q2.Slot2Count}, 格3={_q2.Slot3Count}, 總數={_q2.TotalProcessedCount}\n" +
+            $"ON 輸入點 (X): {(activeX.Count > 0 ? string.Join(", ", activeX) : "無")}\n" +
+            $"ON 輸出點 (Y): {(activeY.Count > 0 ? string.Join(", ", activeY) : "無")}";
     }
 
     private void StartTwinWebSocketServer()
@@ -1423,6 +1465,9 @@ public sealed partial class MainForm : Form
         _twinServer.PacketLogged -= OnTwinPacketLogged;
         _twinServer.ClientCountChanged -= OnTwinClientCountChanged;
         _twinServer.Dispose();
+
+        restApiControl.LogMessage -= OnRestApiLogMessage;
+        restApiControl.PlcStatusSummaryProvider = null;
 
         if (_plcClient is not null)
         {
